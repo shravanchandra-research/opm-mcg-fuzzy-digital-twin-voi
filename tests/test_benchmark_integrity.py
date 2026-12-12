@@ -30,4 +30,26 @@ class TestBenchmarkIntegrity(unittest.TestCase):
         art=D["art"]; corr=np.corrcoef(art[:,:-1].ravel(),art[:,1:].ravel())[0,1]
         self.assertGreater(corr,0.25)
         self.assertTrue(np.all((D["p_exact"]>=0.0)&(D["p_exact"]<=1.0)))
+
+    def test_exact_bayes_matches_scipy_kalman(self):
+        from scipy import linalg
+        s=dict(m.BASE); rng=np.random.default_rng(123); D=m.simulate_cohort(24,s,rng,compute_bayes=False)
+        [D["M"].__setitem__((bits,0),[(bits>>c)&1==1 for c in range(4)]) for bits in range(16)]
+        covs=m._build_covs(s); Su,Ce=covs[0],covs[1]; d=np.asarray(s["d_vec"],float); tg=(np.arange(s["T"])+1)*s["dt"]; rt=1.0-np.exp(-tg/s["tau_trop"]); ri=1.0-np.exp(-tg/s["tau_isch"]); rho=float(s["rho_ar"]); Q=(1.0-rho**2)*Su
+        for chs,uz in [((0,1,2,3),True),((0,1,2),True),((1,2,3),False)]:
+            pf=m.compute_exact_bayes(D,s,active_channels=chs,use_pretest=uz); pr=np.zeros_like(pf)
+            for i in range(24):
+                lo=np.log(s["prev"]/(1.0-s["prev"]))+(s["mu_z"]/(s["sigma_z"]**2)*(D["z0"][i]-0.5*s["mu_z"]) if uz else 0.0); u0=np.zeros(4); u1=np.zeros(4); P=Su.copy()
+                for k in range(s["T"]):
+                    qk=D["q_t"][i,k]; att=0.4+0.6*qk; sdw=s["sigma_eps"]*(1.5-0.5*qk)*(1.0+0.75*D["art"][i,k]); sc=np.array([sdw,sdw,sdw,s["sigma_eps"]]); Rk=Ce*np.outer(sc,sc); mu1=np.array([att*d[0]*ri[k],att*d[1]*ri[k],att*d[2]*ri[k],d[3]*rt[k]]); obs=[c for c in chs if D["M"][i,k,c]]
+                    if obs:
+                        Soo=P[np.ix_(obs,obs)]+Rk[np.ix_(obs,obs)]; e0=D["X"][i,k,obs]-u0[obs]; e1=D["X"][i,k,obs]-mu1[obs]-u1[obs]; lo+=-0.5*(float(e1@linalg.solve(Soo,e1,assume_a="pos"))-float(e0@linalg.solve(Soo,e0,assume_a="pos"))); K=P[:,obs]@linalg.inv(Soo); u0=rho*(u0+K@e0); u1=rho*(u1+K@e1); P=(rho**2)*(P-K@P[obs,:])+Q
+                    else:
+                        u0,u1=rho*u0,rho*u1; P=(rho**2)*P+Q
+                    pr[i,k]=1.0/(1.0+np.exp(-lo))
+            np.testing.assert_allclose(pf,pr,rtol=0.0,atol=1e-12)
+    def test_base_and_ablation_beliefs(self):
+        self.assertEqual(m.BASE["rho_ar"],0.88); self.assertEqual(m.BASE["art_persist"],0.75); self.assertEqual(m.BASE["tau_isch"],15.0)
+        s=dict(m.BASE,n_dev=100,n_test=100); rng=np.random.default_rng(99); D=m.simulate_cohort(40,s,rng,compute_bayes=True); ob=m.compute_exact_bayes(D,s,active_channels=(0,1,2),use_pretest=True); inv=np.full(40,-1,dtype=int)
+        self.assertNotAlmostEqual(m.evaluate_policy(D,inv,s)["netben"],m.evaluate_policy(D,inv,s,beliefs=ob)["netben"],places=4)
 if __name__=="__main__": unittest.main(verbosity=2)

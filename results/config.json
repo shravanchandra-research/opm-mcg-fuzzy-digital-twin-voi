@@ -34,6 +34,9 @@
     1029
   ],
   "base_config": {
+    "rho_ar": 0.88,
+    "art_persist": 0.75,
+    "tau_isch": 15.0,
     "prev": 0.15,
     "mu_z": 1.0,
     "sigma_z": 1.0,

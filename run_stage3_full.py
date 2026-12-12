@@ -64,7 +64,7 @@ def _worker_main_and_derived(seed):
         inv_raw, _ = bm.dp_voi_policy(ob_d, ob_t, s, rule_in_only=False)
         pri = bm.expected_voi(ob_t, s, rule_in_only=False) + 1e-9 * ob_t
         inv_ob = bm.enforce_exact_budget(inv_raw, pri, s["budget"], rng)
-        ablations["Oracle Bayes + VOI"][label] = bm.evaluate_policy(test, inv_ob, s, raw_rate=float((inv_raw >= 0).mean()))
+        ablations["Oracle Bayes + VOI"][label] = bm.evaluate_policy(test, inv_ob, s, raw_rate=float((inv_raw >= 0).mean()), beliefs=ob_t)
 
         fd_a, _ = bm.fuzzy_trajectory(dev, s["w_isf"], crisp=False, use_pretest=use_z0, active_channels=chs)
         ft_a, _ = bm.fuzzy_trajectory(test, s["w_isf"], crisp=False, use_pretest=use_z0, active_channels=chs)
@@ -72,7 +72,7 @@ def _worker_main_and_derived(seed):
         inv_raw_f, _ = bm.dp_voi_policy(iso_d, iso_t, s, rule_in_only=False)
         pri_f = bm.expected_voi(iso_t, s, rule_in_only=False) + 1e-9 * iso_t
         inv_fz = bm.enforce_exact_budget(inv_raw_f, pri_f, s["budget"], rng)
-        ablations["Fuzzy + VOI (Isotonic)"][label] = bm.evaluate_policy(test, inv_fz, s, raw_rate=float((inv_raw_f >= 0).mean()))
+        ablations["Fuzzy + VOI (Isotonic)"][label] = bm.evaluate_policy(test, inv_fz, s, raw_rate=float((inv_raw_f >= 0).mean()), beliefs=ob_t)
 
     # --- Module 4: 2D OPM-MCG Diagnostic Performance & Likelihood-Ratio Grid ---
     se_sp_grid = {}

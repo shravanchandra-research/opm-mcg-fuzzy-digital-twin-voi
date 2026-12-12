@@ -29,6 +29,9 @@ from sklearn.preprocessing import StandardScaler
 # 1. COMPLETE PARAMETER SPECIFICATION
 # ==============================================================================
 BASE = dict(
+    rho_ar=0.88,
+    art_persist=0.75,
+    tau_isch=15.0,
     prev=0.15,
     mu_z=1.0,
     sigma_z=1.0,
@@ -485,12 +488,13 @@ def clairvoyant_oracle_inv(D, s, rule_in_only=False):
 # ==============================================================================
 # 5. EVALUATION METRICS & CALIBRATION DIAGNOSTICS
 # ==============================================================================
-def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None):
+def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None, beliefs=None):
     y, th = D['y'], s['theta']
-    n, T = D['p_exact'].shape
+    p_mat = D['p_exact'] if beliefs is None else beliefs
+    n, T = p_mat.shape
     got = inv >= 0
     tau_s = np.where(got, np.clip(inv, 0, T - 1), T - 1)
-    pref = D['p_exact'][np.arange(n), tau_s]
+    pref = p_mat[np.arange(n), tau_s]
     p_upd = bayes_mcg_update(pref, D['mcg'], s)
     if rule_in_only:
         p_upd = np.maximum(pref, p_upd)
