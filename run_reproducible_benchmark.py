@@ -1,0 +1,194 @@
+"""
+Memory-Safe Reproducible Benchmark CLI Runner
+=============================================
+Supports sequential (--workers 1) or bounded-parallel execution, automatic garbage collection,
+and checkpoint resumption across all 7 experimental modules.
+"""
+import os
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+
+import argparse
+import gc
+import json
+import time
+from concurrent.futures import ProcessPoolExecutor
+import numpy as np
+import opm_mcg_voi_benchmark as bm
+import run_stage3_full as r3
+
+
+def run_tasks(fn, tasks, workers=1, label=""):
+    t0 = time.time()
+    out = []
+    if workers <= 1:
+        for idx, task in enumerate(tasks, 1):
+            out.append(fn(task))
+            gc.collect()
+            if idx % 10 == 0 or idx == len(tasks):
+                print(f"  [{label}] {idx}/{len(tasks)} completed ({time.time() - t0:.1f}s)", flush=True)
+    else:
+        with ProcessPoolExecutor(max_workers=workers) as ex:
+            for idx, res in enumerate(ex.map(fn, tasks), 1):
+                out.append(res)
+                if idx % 10 == 0 or idx == len(tasks):
+                    print(f"  [{label}] {idx}/{len(tasks)} completed ({time.time() - t0:.1f}s)", flush=True)
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run reproducible OPM-MCG Fuzzy Digital Twin VOI benchmark.")
+    parser.add_argument("--reps", type=int, default=30, help="Number of Monte Carlo replicates (default: 30, seeds 1000..1029)")
+    parser.add_argument("--workers", type=int, default=1, help="Number of worker processes (default: 1 for low memory)")
+    parser.add_argument("--resume-ckpt", type=str, default=None, help="Optional JSON checkpoint containing precomputed primary replicate tuples")
+    parser.add_argument("--output", type=str, default="results/stage3_q1_results.json", help="Output JSON path")
+    args = parser.parse_args()
+
+    t_start = time.time()
+    seeds = [1000 + i for i in range(args.reps)]
+    cached = {}
+    if args.resume_ckpt and os.path.exists(args.resume_ckpt):
+        with open(args.resume_ckpt, "r") as f:
+            part1 = json.load(f)
+        for item in part1:
+            cached[int(item[0])] = item
+        print(f"Loaded {len(cached)} cached replicates from {args.resume_ckpt}", flush=True)
+
+    missing_seeds = [s for s in seeds if s not in cached]
+    if missing_seeds:
+        print(f"[1/3] Running {len(missing_seeds)} primary/derived replicates (workers={args.workers})...", flush=True)
+        new_runs = run_tasks(r3._worker_main_and_derived, missing_seeds, workers=args.workers, label="Main+Derived")
+        for item in new_runs:
+            cached[int(item[0])] = item
+
+    main_out = [cached[s] for s in seeds]
+    del cached
+    gc.collect()
+
+    final = {"config": bm.BASE, "n_reps": args.reps}
+    contrasts = [
+        ("Clairvoyant Oracle", "Oracle Bayes + VOI"),
+        ("Oracle Bayes + VOI", "Fuzzy + VOI (Isotonic)"),
+        ("Oracle Bayes + VOI", "Logistic + VOI"),
+        ("Oracle Bayes + VOI", "Random"),
+        ("Logistic + VOI", "Fuzzy + VOI (Isotonic)"),
+        ("Logistic + VOI", "Logistic regression"),
+        ("Logistic + VOI", "Crisp rules"),
+        ("Logistic + VOI", "Random"),
+        ("Fuzzy + VOI (Isotonic)", "Crisp rules"),
+        ("Fuzzy + VOI (Isotonic)", "Fuzzy rules"),
+        ("Fuzzy + VOI (Isotonic)", "Random"),
+        ("Fuzzy + VOI (Isotonic)", "No MCG"),
+        ("Fuzzy + VOI (Isotonic)", "Fuzzy + VOI (Platt)"),
+        ("Fuzzy rules", "Crisp rules"),
+    ]
+
+    final["module1_main"] = {}
+    for mode in ["standard", "rule_in_only"]:
+        runs_m = [x[1][mode] for x in main_out]
+        pol_names = [k for k in runs_m[0].keys() if not k.startswith("_")]
+        pol_summary = {p: r3.agg_dict_runs([r[p] for r in runs_m]) for p in pol_names}
+        pooled_fz = np.concatenate([r["_meta"]["pooled_ttd_fuzzy_voi"] for r in runs_m])
+        pooled_lr = np.concatenate([r["_meta"]["pooled_ttd_lr_voi"] for r in runs_m])
+        pooled_ob = np.concatenate([r["_meta"]["pooled_ttd_oracle_voi"] for r in runs_m])
+        pol_summary["_meta"] = dict(
+            trace_fuzzy_voi=bm.summarise_list([r["_meta"]["trace_fuzzy_voi"] for r in runs_m]),
+            lambdas={p: bm.summarise_list([r["_meta"]["lambdas"][p] for r in runs_m])
+                     for p in runs_m[0]["_meta"]["lambdas"]},
+            pooled_ttd_fuzzy_voi=[float(np.median(pooled_fz)), float(np.quantile(pooled_fz, 0.25)), float(np.quantile(pooled_fz, 0.75)), float(np.mean(pooled_fz))],
+            pooled_ttd_lr_voi=[float(np.median(pooled_lr)), float(np.quantile(pooled_lr, 0.25)), float(np.quantile(pooled_lr, 0.75)), float(np.mean(pooled_lr))],
+            pooled_ttd_oracle_voi=[float(np.median(pooled_ob)), float(np.quantile(pooled_ob, 0.25)), float(np.quantile(pooled_ob, 0.75)), float(np.mean(pooled_ob))],
+        )
+        final["module1_main"][mode] = dict(
+            policies=pol_summary,
+            paired_tests=bm.paired_tests(runs_m, contrasts),
+        )
+
+    cal_models = list(main_out[0][2].keys())
+    final["module1_calibration"] = {}
+    for m in cal_models:
+        curves = np.array([x[2][m]["curve"] for x in main_out], dtype=float)
+        final["module1_calibration"][m] = dict(
+            brier=bm.summarise_list([x[2][m]["brier"] for x in main_out]),
+            ece=bm.summarise_list([x[2][m]["ece"] for x in main_out]),
+            mean_curve=np.nanmean(curves, axis=0).tolist(),
+        )
+
+    final["module2_dp_convergence"] = {
+        pol: {K: r3.agg_dict_runs([x[3][pol][K] for x in main_out]) for K in ["10", "20", "40", "80"]}
+        for pol in ["Oracle Bayes + VOI", "Logistic + VOI", "Fuzzy + VOI (Isotonic)"]
+    }
+
+    final["module3_ablations"] = {
+        pol: {lbl: r3.agg_dict_runs([x[4][pol][lbl] for x in main_out]) for lbl in main_out[0][4][pol].keys()}
+        for pol in ["Oracle Bayes + VOI", "Fuzzy + VOI (Isotonic)"]
+    }
+
+    final["module4_se_sp_grid"] = {}
+    for gk in main_out[0][5].keys():
+        g0 = main_out[0][5][gk]
+        final["module4_se_sp_grid"][gk] = dict(
+            se=g0["se"], sp=g0["sp"], lr_pos=g0["lr_pos"], lr_neg=g0["lr_neg"],
+            policies={p: r3.agg_dict_runs([x[5][gk][p] for x in main_out])
+                      for p in ["Oracle Bayes + VOI", "Logistic + VOI", "Fuzzy + VOI (Isotonic)", "Random", "No MCG"]}
+        )
+
+    final["module6_budget_sweep"] = {
+        bk: {p: r3.agg_dict_runs([x[6][bk][p] for x in main_out]) for p in main_out[0][6][bk].keys()}
+        for bk in ["0.05", "0.15", "0.30"]
+    }
+
+    final["module7_queue"] = {
+        pol_label: {
+            load: {
+                emode: {
+                    qmode: r3.agg_dict_runs([x[7][pol_label][load][emode][qmode] for x in main_out])
+                    for qmode in ["FIFO", "VOI-Priority"]
+                }
+                for emode in ["fixed", "stochastic"]
+            }
+            for load in ["96", "400"]
+        }
+        for pol_label in ["Fuzzy + VOI (Isotonic)", "Logistic + VOI", "Fuzzy rules"]
+    }
+
+    del main_out
+    gc.collect()
+
+    print(f"[2/3] Running prevalence sweeps (workers={args.workers})...", flush=True)
+    prev_tasks = [(seed, pv) for pv in [0.05, 0.30] for seed in seeds]
+    prev_out = run_tasks(r3._worker_prevalence, prev_tasks, workers=args.workers, label="Prevalence")
+    final["module6_prevalence_sweep"] = {"0.15": final["module6_budget_sweep"]["0.15"]}
+    for pv in [0.05, 0.30]:
+        sub = [x[2] for x in prev_out if abs(x[0] - pv) < 1e-9]
+        final["module6_prevalence_sweep"][f"{pv:.2f}"] = {
+            p: r3.agg_dict_runs([r[p] for r in sub]) for p in sub[0].keys()
+        }
+    del prev_out
+    gc.collect()
+
+    print(f"[3/3] Running ISF-troponin reliability grid (workers={args.workers})...", flush=True)
+    isf_tasks = [(seed, dt_v) for dt_v in [0.0, 0.4, 0.8, 1.2, 1.6] for seed in seeds]
+    isf_out = run_tasks(r3._worker_isf_grid, isf_tasks, workers=args.workers, label="ISF-Grid")
+    final["module5_isf_grid"] = {}
+    for dt_v in [0.0, 0.4, 0.8, 1.2, 1.6]:
+        sub = [x[2] for x in isf_out if abs(x[0] - dt_v) < 1e-9]
+        final["module5_isf_grid"][f"{dt_v:.1f}"] = {
+            wk: r3.agg_dict_runs([r[wk] for r in sub]) for wk in sub[0].keys()
+        }
+    del isf_out
+    gc.collect()
+
+    out_dir = os.path.dirname(args.output)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+    with open(args.output, "w") as f:
+        json.dump(final, f, indent=2)
+
+    print(f"Done! Saved all 7 modules to {args.output} in {time.time() - t_start:.1f}s.", flush=True)
+
+
+if __name__ == "__main__":
+    main()
