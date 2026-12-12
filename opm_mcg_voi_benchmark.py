@@ -120,111 +120,97 @@ def _solve_spd_4x4(A, B):
 
 
 def compute_exact_bayes(D, s, active_channels=(0, 1, 2, 3), use_pretest=True):
-    """
-    Exact analytical sequential Bayes posterior P(Y=1 | observed subset of channels up to k)
-    via 4x4 Gaussian precision recursion. Supports channel ablations cleanly.
-    """
-    n, T = D["X"].shape[0], D["X"].shape[1]
-    Sigma_u, C_eps, mask_invs = _build_covs(s)
-    Sigma_u_inv = np.linalg.inv(Sigma_u)
-    d = np.asarray(s["d_vec"], dtype=float)
-    t_grid = (np.arange(T) + 1) * s["dt"]
-    ramp = 1.0 - np.exp(-t_grid / s["tau_trop"])
-
-    log_odds_0 = np.full(n, np.log(s["prev"] / (1.0 - s["prev"])))
+    n, T = D['X'].shape[0], D['X'].shape[1]
+    rho_ar = float(s.get('rho_ar', 0.88))
+    tau_isch = float(s.get('tau_isch', 15.0))
+    Sigma_u, C_eps, _ = _build_covs(s)
+    d = np.asarray(s['d_vec'], dtype=float)
+    t_grid = (np.arange(T) + 1) * s['dt']
+    ramp_t = 1.0 - np.exp(-t_grid / s['tau_trop'])
+    ramp_i = 1.0 - np.exp(-t_grid / max(tau_isch, 1e-6)) if tau_isch > 0.0 else np.ones(T)
+    lo0 = np.full(n, np.log(s['prev'] / (1.0 - s['prev'])))
     if use_pretest:
-        log_odds_0 = log_odds_0 + (s["mu_z"] / (s["sigma_z"] ** 2)) * (D["z0"] - 0.5 * s["mu_z"])
-
-    ch_mask = np.zeros(4, dtype=bool)
-    ch_mask[list(active_channels)] = True
-    M_eff = D["M"] & ch_mask[None, None, :]
-
-    Lam = np.broadcast_to(Sigma_u_inv, (n, 4, 4)).copy()
-    eta0 = np.zeros((n, 4))
-    eta1 = np.zeros((n, 4))
-    Q0 = np.zeros(n)
-    Q1 = np.zeros(n)
+        lo0 = lo0 + (s['mu_z'] / (s['sigma_z'] ** 2)) * (D['z0'] - 0.5 * s['mu_z'])
+    cm = np.zeros(4, dtype=bool)
+    cm[list(active_channels)] = True
+    M_eff = D['M'] & cm[None, None, :]
+    uh0, uh1 = np.zeros((n, 4)), np.zeros((n, 4))
+    P = np.broadcast_to(Sigma_u, (n, 4, 4)).copy()
+    Qp = (1.0 - rho_ar ** 2) * Sigma_u[None, :, :]
+    eye4 = np.eye(4)[None, :, :]
+    llr = np.zeros(n)
     p_exact = np.zeros((n, T))
-
     for k in range(T):
-        qk = D["q_t"][:, k]
+        qk = D['q_t'][:, k]
         att = 0.4 + 0.6 * qk
-        sd_w = s["sigma_eps"] * (1.5 - 0.5 * qk) * (1.0 + 0.75 * D["art"][:, k])
-        inv_s = np.column_stack([1.0 / sd_w, 1.0 / sd_w, 1.0 / sd_w, np.full(n, 1.0 / s["sigma_eps"])])
-
+        sd_w = s['sigma_eps'] * (1.5 - 0.5 * qk) * (1.0 + 0.75 * D['art'][:, k])
+        sc = np.column_stack([sd_w, sd_w, sd_w, np.full(n, s['sigma_eps'])])
+        Rk = C_eps[None, :, :] * sc[:, :, None] * sc[:, None, :]
         mk = M_eff[:, k, :]
-        bits = (mk[:, 0].astype(int) + 2 * mk[:, 1].astype(int) +
-                4 * mk[:, 2].astype(int) + 8 * mk[:, 3].astype(int))
-        R_inv = mask_invs[bits] * inv_s[:, :, None] * inv_s[:, None, :]
-
-        r0 = np.where(mk, D["X"][:, k, :], 0.0)
-        mu1 = np.column_stack([att * d[0], att * d[1], att * d[2], np.full(n, d[3] * ramp[k])])
-        r1 = np.where(mk, D["X"][:, k, :] - mu1, 0.0)
-
-        Rinv_r0 = np.einsum("nij,nj->ni", R_inv, r0)
-        Rinv_r1 = np.einsum("nij,nj->ni", R_inv, r1)
-
-        Q0 += np.einsum("ni,ni->n", r0, Rinv_r0)
-        Q1 += np.einsum("ni,ni->n", r1, Rinv_r1)
-        eta0 += Rinv_r0
-        eta1 += Rinv_r1
-        Lam += R_inv
-
-        sol = _solve_spd_4x4(Lam, np.stack([eta0, eta1], axis=2))
-        quad0 = np.einsum("ni,ni->n", eta0, sol[:, :, 0])
-        quad1 = np.einsum("ni,ni->n", eta1, sol[:, :, 1])
-
-        llr = -0.5 * (Q1 - Q0) + 0.5 * (quad1 - quad0)
-        p_exact[:, k] = 1.0 / (1.0 + np.exp(-np.clip(log_odds_0 + llr, -30.0, 30.0)))
-
+        m2d = mk[:, :, None] & mk[:, None, :]
+        mu1 = np.column_stack([att * d[0] * ramp_i[k], att * d[1] * ramp_i[k], att * d[2] * ramp_i[k], np.full(n, d[3] * ramp_t[k])])
+        e0 = np.where(mk, D['X'][:, k, :] - uh0, 0.0)
+        e1 = np.where(mk, D['X'][:, k, :] - mu1 - uh1, 0.0)
+        S_tilde = np.where(m2d, P + Rk, eye4)
+        HtP = np.where(mk[:, :, None], P, 0.0)
+        sol = _solve_spd_4x4(S_tilde, np.concatenate([e0[:, :, None], e1[:, :, None], HtP], axis=2))
+        se0, se1, KT = sol[:, :, 0], sol[:, :, 1], sol[:, :, 2:]
+        llr += -0.5 * (np.einsum('ni,ni->n', e1, se1) - np.einsum('ni,ni->n', e0, se0))
+        p_exact[:, k] = 1.0 / (1.0 + np.exp(-np.clip(lo0 + llr, -30.0, 30.0)))
+        uh0 = rho_ar * (uh0 + np.einsum('nrc,nr->nc', KT, e0))
+        uh1 = rho_ar * (uh1 + np.einsum('nrc,nr->nc', KT, e1))
+        P = 0.5 * ((rho_ar ** 2) * (P - np.einsum('nrc,nrs->ncs', KT, HtP)) + Qp)
+        P = P + np.swapaxes(P, 1, 2)
     return p_exact
 
 
+
 def simulate_cohort(n, s, rng, compute_bayes=True):
-    T = s["T"]
-    dt = s["dt"]
-    y = (rng.random(n) < s["prev"]).astype(int)
-    z0 = rng.normal(0.0, s["sigma_z"], n) + s["mu_z"] * y
-
+    T, dt = s['T'], s['dt']
+    rho_ar = float(s.get('rho_ar', 0.88))
+    art_persist = float(s.get('art_persist', 0.75))
+    tau_isch = float(s.get('tau_isch', 15.0))
+    y = (rng.random(n) < s['prev']).astype(int)
+    z0 = rng.normal(0.0, s['sigma_z'], n) + s['mu_z'] * y
     q_base = np.clip(rng.beta(5.0, 2.0, n), 0.05, 1.0)
-    art = (rng.random((n, T)) < (s["art_base_rate"] * (1.0 - q_base))[:, None]).astype(float)
+    pi_art = np.clip(s['art_base_rate'] * (1.0 - q_base), 0.01, 0.80)
+    p01 = np.clip(pi_art * (1.0 - art_persist) / np.maximum(1.0 - pi_art, 1e-6), 0.0, 0.95)
+    art = np.zeros((n, T), dtype=float)
+    art[:, 0] = (rng.random(n) < pi_art).astype(float)
+    for k in range(1, T):
+        art[:, k] = (rng.random(n) < np.where(art[:, k - 1] > 0.5, art_persist, p01)).astype(float)
     q_t = np.clip(q_base[:, None] - 0.45 * art, 0.05, 1.0)
-
     Sigma_u, C_eps, _ = _build_covs(s)
-    u = rng.normal(0.0, 1.0, (n, 4)) @ np.linalg.cholesky(Sigma_u).T
-    L_eps = np.linalg.cholesky(C_eps)
-
+    L_u, L_eps = np.linalg.cholesky(Sigma_u), np.linalg.cholesky(C_eps)
     t_grid = (np.arange(T) + 1) * dt
-    ramp = 1.0 - np.exp(-t_grid / s["tau_trop"])
-    d = np.asarray(s["d_vec"], dtype=float)
-
-    X = np.zeros((n, T, 4))
-    M = np.ones((n, T, 4), dtype=bool)
+    ramp_t = 1.0 - np.exp(-t_grid / s['tau_trop'])
+    ramp_i = 1.0 - np.exp(-t_grid / max(tau_isch, 1e-6)) if tau_isch > 0.0 else np.ones(T)
+    d = np.asarray(s['d_vec'], dtype=float)
+    u_st = rng.normal(0.0, 1.0, (n, 4)) @ L_u.T
+    isc = np.sqrt(max(1.0 - rho_ar ** 2, 0.0))
+    X, M = np.zeros((n, T, 4)), np.ones((n, T, 4), dtype=bool)
     for k in range(T):
+        if k > 0:
+            u_st = rho_ar * u_st + isc * (rng.normal(0.0, 1.0, (n, 4)) @ L_u.T)
         qk = q_t[:, k]
         att = 0.4 + 0.6 * qk
-        mu = np.column_stack([y * att * d[0], y * att * d[1], y * att * d[2], y * d[3] * ramp[k]])
-        sd_w = s["sigma_eps"] * (1.5 - 0.5 * qk) * (1.0 + 0.75 * art[:, k])
-        scales = np.column_stack([sd_w, sd_w, sd_w, np.full(n, s["sigma_eps"])])
-        eps = (rng.normal(0.0, 1.0, (n, 4)) @ L_eps.T) * scales
-        X[:, k, :] = mu + u + eps
-
-        p_miss_w = s["miss_w_base"] + s["miss_w_art"] * art[:, k]
-        M[:, k, :3] = rng.random((n, 3)) >= p_miss_w[:, None]
-        M[:, k, 3] = rng.random(n) >= s["miss_isf"]
-
-    # Carry-forward EWMA accumulator
+        mu = np.column_stack([y * att * d[0] * ramp_i[k], y * att * d[1] * ramp_i[k], y * att * d[2] * ramp_i[k], y * d[3] * ramp_t[k]])
+        sd_w = s['sigma_eps'] * (1.5 - 0.5 * qk) * (1.0 + 0.75 * art[:, k])
+        scales = np.column_stack([sd_w, sd_w, sd_w, np.full(n, s['sigma_eps'])])
+        X[:, k, :] = mu + u_st + (rng.normal(0.0, 1.0, (n, 4)) @ L_eps.T) * scales
+        M[:, k, :3] = rng.random((n, 3)) >= (s['miss_w_base'] + s['miss_w_art'] * art[:, k])[:, None]
+        M[:, k, 3] = rng.random(n) >= s['miss_isf']
     E = np.zeros((n, T, 4))
-    a = s["alpha_ewma"]
+    al = s['alpha_ewma']
     E[:, 0, :] = np.where(M[:, 0, :], X[:, 0, :], 0.0)
     for k in range(1, T):
-        E[:, k, :] = np.where(M[:, k, :], (1.0 - a) * E[:, k - 1, :] + a * X[:, k, :], E[:, k - 1, :])
-
-    mcg = np.where(y == 1, rng.random(n) < s["mcg_se"], rng.random(n) > s["mcg_sp"]).astype(int)
+        E[:, k, :] = np.where(M[:, k, :], (1.0 - al) * E[:, k - 1, :] + al * X[:, k, :], E[:, k - 1, :])
+    mcg = np.where(y == 1, rng.random(n) < s['mcg_se'], rng.random(n) > s['mcg_sp']).astype(int)
     D = dict(y=y, z0=z0, q_base=q_base, q_t=q_t, art=art, X=X, M=M, E=E, mcg=mcg)
     if compute_bayes:
-        D["p_exact"] = compute_exact_bayes(D, s)
+        D['p_exact'] = compute_exact_bayes(D, s)
     return D
+
 
 
 def extract_features(D, k, include_trop=True):
@@ -442,84 +428,83 @@ def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None):
     return inv_raw, float(hi)
 
 
-def enforce_exact_budget(inv, priority_score, budget, rng):
-    """Exact post-hoc budget matching for controlled comparisons (always reported alongside untrimmed rate)."""
-    n = len(inv)
+def enforce_exact_budget(inv, priority_score, budget, rng=None):
+    if priority_score.ndim == 1:
+        priority_score = priority_score[:, None]
+    n, T = priority_score.shape
     k = int(round(budget * n))
-    idx = np.flatnonzero(inv >= 0)
     out = inv.copy()
+    if k <= 0:
+        return np.full(n, -1, dtype=int)
+    if k >= n:
+        return np.where(out >= 0, out, 0)
+    idx = np.flatnonzero(out >= 0)
     if len(idx) > k:
-        drop = rng.permutation(idx)[:len(idx) - k]
-        out[drop] = -1
+        sc_inv = priority_score[idx, out[idx]]
+        order = np.lexsort((idx, out[idx], -sc_inv))
+        out[idx[order[k:]]] = -1
     elif len(idx) < k:
-        rest = np.flatnonzero(inv < 0)
-        add = rest[np.argsort(-priority_score[rest, -1])][:k - len(idx)]
-        out[add] = priority_score.shape[1] - 1
+        need = k - len(idx)
+        rest = np.flatnonzero(out < 0)
+        pk = priority_score[rest].max(axis=1)
+        order = np.lexsort((rest, -pk))
+        add = rest[order[:need]]
+        cut = float(pk[order[need - 1]])
+        sub = priority_score[add]
+        cr = sub >= cut
+        out[add] = np.where(cr.any(axis=1), cr.argmax(axis=1), sub.argmax(axis=1))
     return out
 
 
+
 def clairvoyant_oracle_inv(D, s, rule_in_only=False):
-    n = len(D["y"])
-    k_bud = int(round(s["budget"] * n))
-    pref = D["p_exact"][:, -1]
-    th = s["theta"]
-    y = D["y"]
-    p_post = bayes_mcg_update(pref, D["mcg"], s)
+    n, T = D['p_exact'].shape
+    k_bud = int(round(s['budget'] * n))
+    th = s['theta']
+    y = D['y'][:, None]
+    pref = D['p_exact']
+    p_post = bayes_mcg_update(pref, D['mcg'][:, None], s)
     if rule_in_only:
         p_post = np.maximum(pref, p_post)
-
-    act0 = pref >= th
-    act1 = p_post >= th
-    u0 = y * act0.astype(float) - (1.0 - y) * act0.astype(float) * (th / (1.0 - th))
-    u1 = y * act1.astype(float) - (1.0 - y) * act1.astype(float) * (th / (1.0 - th))
-    gain = u1 - u0
-
+    act0 = (D['p_exact'][:, -1:] >= th).astype(float)
+    act1 = (p_post >= th).astype(float)
+    w0 = np.exp(-(T * s['dt']) / s['tau_c'])
+    w1 = np.exp(-((np.arange(T)[None, :] + 1) * s['dt']) / s['tau_c'])
+    gain = w1 * (y * act1 - (1.0 - y) * act1 * (th / (1.0 - th))) - w0 * (y * act0 - (1.0 - y) * act0 * (th / (1.0 - th)))
+    bep = gain.argmax(axis=1)
+    bg = gain[np.arange(n), bep]
     inv = np.full(n, -1, dtype=int)
-    pos_idx = np.flatnonzero(gain > 1e-12)
-    if len(pos_idx) > 0:
-        order = pos_idx[np.argsort(-gain[pos_idx])][:k_bud]
-        inv[order] = 0
+    pidx = np.flatnonzero(bg > 1e-12)
+    if len(pidx) > 0:
+        sel = pidx[np.argsort(-bg[pidx])][:k_bud]
+        inv[sel] = bep[sel]
     return inv
+
 
 
 # ==============================================================================
 # 5. EVALUATION METRICS & CALIBRATION DIAGNOSTICS
 # ==============================================================================
 def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None):
-    y, th = D["y"], s["theta"]
-    pref = D["p_exact"][:, -1]
+    y, th = D['y'], s['theta']
+    n, T = D['p_exact'].shape
     got = inv >= 0
-    p_upd = bayes_mcg_update(pref, D["mcg"], s)
+    tau_s = np.where(got, np.clip(inv, 0, T - 1), T - 1)
+    pref = D['p_exact'][np.arange(n), tau_s]
+    p_upd = bayes_mcg_update(pref, D['mcg'], s)
     if rule_in_only:
         p_upd = np.maximum(pref, p_upd)
     p_final = np.where(got, p_upd, pref)
-
     act = p_final >= th
-    tp = float((act & (y == 1)).sum())
-    fp = float((act & (y == 0)).sum())
-    n = float(len(y))
-    inv_rate = float(got.mean())
+    nf = float(n)
+    inv_r = float(got.mean())
+    nb_g = 1000.0 * (float((act & (y == 1)).sum()) / nf - (float((act & (y == 0)).sum()) / nf) * th / (1.0 - th))
+    nb_c = nb_g - 1000.0 * s['c_test'] * inv_r
+    wt = np.exp(-np.where(got, (inv + 1) * s['dt'], T * s['dt']) / s['tau_c'])
+    nb_d = 1000.0 * (float((wt * (act & (y == 1))).sum()) / nf - (float((wt * (act & (y == 0))).sum()) / nf) * th / (1.0 - th)) - 1000.0 * s['c_test'] * inv_r
+    hp = bool((y == 1).any())
+    return dict(recall=float(got[y == 1].mean()) if hp else 0.0, missed=float((~act)[y == 1].mean()) if hp else 0.0, netben=float(nb_g), netben_cost=float(nb_c), netben_disc=float(nb_d), ttd_med=float(np.median((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), ttd_mean=float(np.mean((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), inv_rate=inv_r, raw_rate=float(inv_r if raw_rate is None else raw_rate))
 
-    nb_gross = 1000.0 * (tp / n - (fp / n) * th / (1.0 - th))
-    nb_cost_adj = nb_gross - 1000.0 * s["c_test"] * inv_rate
-
-    t_dec = np.where(got, (inv + 1) * s["dt"], s["T"] * s["dt"])
-    w_time = np.exp(-t_dec / s["tau_c"])
-    tp_disc = float((w_time * (act & (y == 1))).sum())
-    fp_disc = float((w_time * (act & (y == 0))).sum())
-    nb_disc = 1000.0 * (tp_disc / n - (fp_disc / n) * th / (1.0 - th)) - 1000.0 * s["c_test"] * inv_rate
-
-    return dict(
-        recall=float(got[y == 1].mean()),
-        missed=float((~act)[y == 1].mean()),
-        netben=float(nb_gross),
-        netben_cost=float(nb_cost_adj),
-        netben_disc=float(nb_disc),
-        ttd_med=float(np.median((inv[got] + 1) * s["dt"])) if got.any() else float("nan"),
-        ttd_mean=float(np.mean((inv[got] + 1) * s["dt"])) if got.any() else float("nan"),
-        inv_rate=inv_rate,
-        raw_rate=float(inv_rate if raw_rate is None else raw_rate),
-    )
 
 
 def calibration_metrics(p, y, n_bins=10):

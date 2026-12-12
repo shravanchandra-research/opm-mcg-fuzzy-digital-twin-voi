@@ -1,0 +1,52 @@
+import json, math
+
+def fmt(v, d=2):
+    if isinstance(v, list) and len(v) == 4:
+        m, s = v[0], v[1]
+        if m is None or (isinstance(m, float) and math.isnan(m)):
+            return '--'
+        return f'{m:.{d}f} +/- {s:.{d}f}'
+    if isinstance(v, float):
+        return '--' if math.isnan(v) else f'{v:.{d}f}'
+    return str(v)
+
+DEC = {'recall': 3, 'missed': 3, 'netben': 2, 'netben_cost': 2, 'netben_disc': 2, 'ttd_med': 1, 'ttd_mean': 1, 'inv_rate': 3, 'raw_rate': 3, 'lambda': 4, 'brier': 4, 'ece': 4, 'auroc': 3, 'auprc': 3, 'wait_mean': 1, 'wait_p95': 1, 'renege': 3, 'util': 3, 'mean': 2, 'sd': 2, 'cohens_dz': 2, 'p_holm': 4}
+
+def md_table(title, rows_dict, cols=None):
+    if not rows_dict:
+        return ''
+    first = next(iter(rows_dict.values()))
+    if not isinstance(first, dict):
+        return ''
+    if cols is None:
+        cols = [k for k, v in first.items() if not isinstance(v, list) or len(v) == 4]
+    out = [f'## {title}\n', '| Policy / Setting | ' + ' | '.join(cols) + ' |', '| --- | ' + ' | '.join(['---:'] * len(cols)) + ' |']
+    for rk, rv in rows_dict.items():
+        if rk.startswith('_'):
+            continue
+        vals = [fmt(rv.get(c, '--'), DEC.get(c, 2)) for c in cols]
+        out.append(f'| {rk} | ' + ' | '.join(vals) + ' |')
+    return '\n'.join(out) + '\n\n'
+
+def main(path='results/stage3_q1_results.json'):
+    d = json.load(open(path, 'r', encoding='utf-8'))
+    md = [f'# Benchmark Manuscript Tables (N = {d.get("n_reps", 30)} Replicates)\n\n']
+    for mode in ['standard', 'rule_in_only']:
+        md.append(md_table(f'module1_main [{mode}]', d['module1_main'][mode]['policies']))
+        md.append(md_table(f'module1_paired_netben [{mode}]', d['module1_main'][mode]['paired_tests']['netben'], ['mean', 'sd', 'cohens_dz', 'p_holm']))
+    md.append(md_table('module1_calibration', d['module1_calibration']))
+    for pol_ab, ab_dict in d['module3_ablations'].items(): md.append(md_table(f'module3_ablations [{pol_ab}]', ab_dict))
+    for gkey in ['module6_budget_sweep', 'module6_prevalence_sweep', 'module4_se_sp_grid', 'module5_isf_grid', 'module8_cost_sweep']:
+        for subk, subv in d[gkey].items():
+            md.append(md_table(f'{gkey} [{subk}]', subv))
+    for pol, loads in d['module7_queue'].items():
+        flat = {f'N={ld} | {em} | {qm}': vals for ld, ems in loads.items() for em, qms in ems.items() for qm, vals in qms.items()}
+        md.append(md_table(f'module7_queue [{pol}]', flat))
+    txt = ''.join(md)
+    open('results/manuscript_tables.md', 'w', encoding='utf-8').write(txt)
+    for sec in ['module1_main [standard]', 'module1_main [rule_in_only]', 'module1_calibration', 'module3_ablations', 'module8_cost_sweep [0.0020]', 'module8_cost_sweep [0.0500]']:
+        idx = txt.find(f'## {sec}')
+        print(txt[idx:txt.find('\n## ', idx + 4)])
+
+if __name__ == '__main__':
+    main()

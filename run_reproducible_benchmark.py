@@ -38,6 +38,31 @@ def run_tasks(fn, tasks, workers=1, label=""):
     return out
 
 
+def _worker_cost_sweep(seed):
+    s = dict(bm.BASE)
+    _, _, artifacts = bm.run_replicate(seed, s, want_nn=False, want_platt=False)
+    dev, test, lr_d, lr_t, fz_iso_d, fz_iso_t, _ = artifacts
+    cost_grid = [0.0005, 0.001, 0.002, 0.005, 0.010, 0.020, 0.050]
+    res = {}
+    for c_val in cost_grid:
+        ck = f"{c_val:.4f}"
+        sc = dict(s, c_test=c_val)
+        sc_nat = dict(s, c_test=c_val, budget=1.0)
+        res[ck] = {}
+        for pname, pd_, pt_ in [("Oracle Bayes + VOI", dev["p_exact"], test["p_exact"]), ("Logistic + VOI", lr_d, lr_t), ("Fuzzy + VOI (Isotonic)", fz_iso_d, fz_iso_t)]:
+            inv_b_raw, lam_b = bm.dp_voi_policy(pd_, pt_, sc, rule_in_only=False)
+            pri_b = bm.expected_voi(pt_, sc, rule_in_only=False) + 1e-9 * pt_
+            inv_b = bm.enforce_exact_budget(inv_b_raw, pri_b, sc["budget"])
+            ev_b = bm.evaluate_policy(test, inv_b, sc, rule_in_only=False, raw_rate=float((inv_b_raw >= 0).mean()))
+            ev_b["lambda"] = lam_b
+            res[ck][f"{pname} [B=15%]"] = ev_b
+            inv_n, _ = bm.dp_voi_policy(pd_, pt_, sc_nat, rule_in_only=False)
+            ev_n = bm.evaluate_policy(test, inv_n, sc_nat, rule_in_only=False, raw_rate=float((inv_n >= 0).mean()))
+            res[ck][f"{pname} [Unconstrained]"] = ev_n
+        res[ck]["No MCG"] = bm.evaluate_policy(test, np.full(s["n_test"], -1, dtype=int), sc)
+        res[ck]["MCG for all"] = bm.evaluate_policy(test, np.zeros(s["n_test"], dtype=int), sc)
+    return seed, res
+
 def main():
     parser = argparse.ArgumentParser(description="Run reproducible OPM-MCG Fuzzy Digital Twin VOI benchmark.")
     parser.add_argument("--reps", type=int, default=30, help="Number of Monte Carlo replicates (default: 30, seeds 1000..1029)")
@@ -181,7 +206,22 @@ def main():
     del isf_out
     gc.collect()
 
+    print(f"[4/4] Running utility-derived test-cost sweep (workers={args.workers})...", flush=True)
+    cost_out = run_tasks(_worker_cost_sweep, seeds, workers=args.workers, label="Cost-Sweep")
+    final["module8_cost_sweep"] = {}
+    for ck in ["0.0005", "0.0010", "0.0020", "0.0050", "0.0100", "0.0200", "0.0500"]:
+        pols_c = list(cost_out[0][1][ck].keys())
+        final["module8_cost_sweep"][ck] = {p: r3.agg_dict_runs([x[1][ck][p] for x in cost_out]) for p in pols_c}
+    del cost_out
+    gc.collect()
     out_dir = os.path.dirname(args.output)
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+    import platform, scipy, sklearn
+    cfg_meta = {"benchmark_version": "2.0.0", "n_reps": args.reps, "seeds": seeds, "base_config": bm.BASE, "cost_sweep_grid": [0.0005, 0.001, 0.002, 0.005, 0.010, 0.020, 0.050], "environment": {"python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__, "sklearn": sklearn.__version__}}
+    with open(os.path.join(out_dir if out_dir else ".", "config.json"), "w") as fc:
+        json.dump(cfg_meta, fc, indent=2)
+
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
     with open(args.output, "w") as f:
