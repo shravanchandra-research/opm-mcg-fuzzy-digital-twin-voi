@@ -30,7 +30,7 @@ python scripts/generate_q1_figures.py
 
 ## Code Availability & GitHub Repository
 
-- **GitHub Repository:** [https://github.com/Geerlapally/opm-mcg-fuzzy-digital-twin-voi](https://github.com/Geerlapally/opm-mcg-fuzzy-digital-twin-voi) (commit `35c8af0`)
+- **GitHub Repository:** [https://github.com/shravanchandra-research/opm-mcg-fuzzy-digital-twin-voi](https://github.com/shravanchandra-research/opm-mcg-fuzzy-digital-twin-voi) (branch `main`)
 - **License:** MIT (`LICENSE`)
 - **Reproducible Artifacts:**
   - `results/config.json`: Complete hyperparameter and solver tolerance manifest
