@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+message: If you use this benchmark framework, code, or results, please cite it as below.
+title: Time-Constrained Fuzzy Digital Twin for Selective OPM-MCG Invocation in Resource-Constrained Cardiac Care - A Falsifiable Decision Framework
+type: software
+license: MIT
+repository-code: https://github.com/Geerlapally/opm-mcg-fuzzy-digital-twin-voi
+keywords:
+  - digital twin
+  - magnetocardiography
+  - optically pumped magnetometers
+  - value of information
+  - optimal stopping
+  - fuzzy inference system
+  - cardiac triage

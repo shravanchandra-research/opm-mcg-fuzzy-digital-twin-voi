@@ -27,3 +27,25 @@ python run_reproducible_benchmark.py --reps 30 --workers 2 --output results/stag
 python scripts/generate_manuscript_tables.py
 python scripts/generate_q1_figures.py
 ```
+
+## Code Availability & GitHub Repository
+
+- **GitHub Repository:** [https://github.com/Geerlapally/opm-mcg-fuzzy-digital-twin-voi](https://github.com/Geerlapally/opm-mcg-fuzzy-digital-twin-voi) (commit `35c8af0`)
+- **License:** MIT (`LICENSE`)
+- **Reproducible Artifacts:**
+  - `results/config.json`: Complete hyperparameter and solver tolerance manifest
+  - `results/stage3_q1_results.json`: Aggregated $N = 30$ Monte Carlo benchmark results across all 8 modules
+  - `results/manuscript_tables.md`: Publication-ready Markdown tables synchronized with the manuscript
+  - `results/figures/Fig1.png`–`Fig6.png`: 300-DPI publication figures
+  - `tests/test_benchmark_integrity.py`: Mathematical invariance and budget-conservation unit tests (`pytest`)
+
+## Public Reference Datasets for External Calibration
+
+While the primary benchmark evaluates a controlled synthetic generative cohort ($N = 30$ replicates, $M = 2,000$ patients/replicate), each sensing modality maps directly to open-access clinical and physiological repositories for prospective hospital calibration:
+
+| Digital Twin Modality | Public Benchmark Dataset | Repository | Calibration Role |
+| :--- | :--- | :--- | :--- |
+| **12-Lead ECG ($y_t^{\text{ECG}}$)** | [PTB-XL](https://physionet.org/content/ptb-xl/) / [PTB Diagnostic ECG](https://physionet.org/content/ptbdb/) | PhysioNet | Acute/subacute myocardial infarction & ST-T ischemia priors |
+| **Serial Troponin & Triage ($y_t^{\text{trop}}$)** | [MIMIC-IV](https://physionet.org/content/mimiciv/) / [MIMIC-IV-ED](https://physionet.org/content/mimic-iv-ed/) | PhysioNet | Emergency chest-pain arrival rates & longitudinal hs-cTn trajectories |
+| **Wearable Physiology ($y_t^{\text{wear}}$)** | [WESAD](https://archive.ics.uci.edu/dataset/465/wesad+wearable+stress+and+affect+detection) / [PPG-DaLiA](https://archive.ics.uci.edu/dataset/495/ppg+dalia) | UCI / PhysioNet | Continuous PPG, HRV, and motion-artifact noise baselines |
+| **Biomagnetic Sensor ($y_t^{\text{MCG}}$)** | Open Multi-Channel MCG & OPM Cardiac Archives | PhysioNet / Zenodo | Cardiac dipole forward-model & sensor noise-floor verification |
