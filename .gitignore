@@ -9,3 +9,5 @@ env/
 .DS_Store
 Thumbs.db
 manuscript/
+backup_v1/
+results/smoke_test_results.json
