@@ -312,16 +312,16 @@ def main():
         runs_m = [x[1][mode] for x in main_out]
         pol_names = [k for k in runs_m[0].keys() if not k.startswith("_")]
         pol_summary = {p: agg_dict_runs([r[p] for r in runs_m]) for p in pol_names}
-        pooled_fz = np.concatenate([r["_meta"]["pooled_ttd_fuzzy_voi"] for r in runs_m])
-        pooled_lr = np.concatenate([r["_meta"]["pooled_ttd_lr_voi"] for r in runs_m])
-        pooled_ob = np.concatenate([r["_meta"]["pooled_ttd_oracle_voi"] for r in runs_m])
+        pooled_fz = np.concatenate([r["_meta"]["pooled_tti_fuzzy_voi"] for r in runs_m])
+        pooled_lr = np.concatenate([r["_meta"]["pooled_tti_lr_voi"] for r in runs_m])
+        pooled_ob = np.concatenate([r["_meta"]["pooled_tti_oracle_voi"] for r in runs_m])
         pol_summary["_meta"] = dict(
             trace_fuzzy_voi=bm.summarise_list([r["_meta"]["trace_fuzzy_voi"] for r in runs_m]),
             lambdas={p: bm.summarise_list([r["_meta"]["lambdas"][p] for r in runs_m])
                      for p in runs_m[0]["_meta"]["lambdas"]},
-            pooled_ttd_fuzzy_voi=[float(np.median(pooled_fz)), float(np.quantile(pooled_fz, 0.25)), float(np.quantile(pooled_fz, 0.75)), float(np.mean(pooled_fz))],
-            pooled_ttd_lr_voi=[float(np.median(pooled_lr)), float(np.quantile(pooled_lr, 0.25)), float(np.quantile(pooled_lr, 0.75)), float(np.mean(pooled_lr))],
-            pooled_ttd_oracle_voi=[float(np.median(pooled_ob)), float(np.quantile(pooled_ob, 0.25)), float(np.quantile(pooled_ob, 0.75)), float(np.mean(pooled_ob))],
+            pooled_tti_fuzzy_voi=[float(np.median(pooled_fz)), float(np.quantile(pooled_fz, 0.25)), float(np.quantile(pooled_fz, 0.75)), float(np.mean(pooled_fz))],
+            pooled_tti_lr_voi=[float(np.median(pooled_lr)), float(np.quantile(pooled_lr, 0.25)), float(np.quantile(pooled_lr, 0.75)), float(np.mean(pooled_lr))],
+            pooled_tti_oracle_voi=[float(np.median(pooled_ob)), float(np.quantile(pooled_ob, 0.25)), float(np.quantile(pooled_ob, 0.75)), float(np.mean(pooled_ob))],
         )
         final["module1_main"][mode] = dict(
             policies=pol_summary,
