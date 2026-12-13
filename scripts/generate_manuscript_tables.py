@@ -41,7 +41,13 @@ def main(path='results/stage3_q1_results.json'):
         for subk, subv in d[gkey].items():
             md.append(md_table(f'{gkey} [{subk}]', subv))
     for pol, loads in d['module7_queue'].items():
-        flat = {f'N={ld} | {em} | {qm}': vals for ld, ems in loads.items() for em, qms in ems.items() for qm, vals in qms.items()}
+        flat = {
+            f'N={ld}/day | {hrs}h/day | {em} | {qm}': vals
+            for ld, hours_dict in loads.items()
+            for hrs, ems in hours_dict.items()
+            for em, qms in ems.items()
+            for qm, vals in qms.items()
+        }
         md.append(md_table(f'module7_queue [{pol}]', flat))
     txt = ''.join(md)
     open('results/manuscript_tables.md', 'w', encoding='utf-8').write(txt)
