@@ -117,6 +117,12 @@ class TestBenchmarkIntegrity(unittest.TestCase):
         self.assertLessEqual(int((selected >= 0).sum()), int(np.floor(s["budget"] * 40)))
         self.assertTrue(np.all((selected >= 0) <= (inv_raw >= 0)))
 
+    def test_r7_soft_discordance_operator(self):
+        a = np.array([0.0, 1.0, 0.0, 1.0, 0.5])
+        b = np.array([0.0, 0.0, 1.0, 1.0, 0.5])
+        expected = np.array([0.0, 1.0, 1.0, 0.0, 0.375])
+        np.testing.assert_allclose(m.soft_discordance(a, b), expected, rtol=0.0, atol=1e-12)
+
     def test_markov_burst_and_ar1_dynamics(self):
         s=dict(m.BASE); rng=np.random.default_rng(7)
         D=m.simulate_cohort(2000,s,rng,compute_bayes=True)
