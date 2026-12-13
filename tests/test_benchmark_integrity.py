@@ -2,17 +2,38 @@ import os, sys, copy, unittest, numpy as np
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 import opm_mcg_voi_benchmark as m
 class TestBenchmarkIntegrity(unittest.TestCase):
-    def test_zero_future_information_leakage(self):
-        s=dict(m.BASE, n_dev=100, n_test=100); rng=np.random.default_rng(42)
-        D=m.simulate_cohort(20,s,rng,compute_bayes=True)
-        D_sub={k:(v[:1].copy() if isinstance(v,np.ndarray) else v) for k,v in D.items()}
-        D_sub["p_exact"][0,2]=0.10; D_sub["p_exact"][0,-1]=0.01; D_sub["mcg"][0]=1
-        inv=np.array([2],dtype=int)
-        res_orig=m.evaluate_policy(D_sub,inv,s,rule_in_only=False)
-        D_mut=copy.deepcopy(D_sub); D_mut["p_exact"][0,3:]=0.99; D_mut["X"][0,3:,:]=5.0; D_mut["E"][0,3:,:]=5.0
-        res_mut=m.evaluate_policy(D_mut,inv,s,rule_in_only=False)
-        self.assertAlmostEqual(res_orig["netben"],res_mut["netben"],places=10)
-        self.assertAlmostEqual(res_orig["missed"],res_mut["missed"],places=10)
+    def test_common_horizon_uses_final_wearable_evidence(self):
+        s = dict(m.BASE)
+        beliefs = np.array([[0.10, 0.15, 0.20, 0.60]], dtype=float)
+        mcg = np.array([0], dtype=int)
+        inv = np.array([2], dtype=int)
+        p = m.final_evaluation_posterior(beliefs, mcg, inv, s, rule_in_only=False)
+        expected = m.bayes_mcg_update(np.array([0.60]), mcg, s)
+        np.testing.assert_allclose(p, expected, rtol=0.0, atol=1e-12)
+
+        # The scan-time belief does not replace the final common-horizon belief.
+        beliefs_changed_at_scan = beliefs.copy()
+        beliefs_changed_at_scan[0, 2] = 0.95
+        p_same = m.final_evaluation_posterior(
+            beliefs_changed_at_scan, mcg, inv, s, rule_in_only=False
+        )
+        np.testing.assert_allclose(p_same, p, rtol=0.0, atol=1e-12)
+
+        # An unscanned patient is evaluated using the final wearable posterior.
+        no_scan = m.final_evaluation_posterior(
+            beliefs, mcg, np.array([-1]), s, rule_in_only=False
+        )
+        np.testing.assert_allclose(no_scan, np.array([0.60]), rtol=0.0, atol=1e-12)
+
+    def test_rule_in_only_safeguard_never_deescalates(self):
+        s = dict(m.BASE)
+        beliefs = np.array([[0.10, 0.20, 0.30, 0.60]], dtype=float)
+        negative_mcg = np.array([0], dtype=int)
+        scanned = m.final_evaluation_posterior(
+            beliefs, negative_mcg, np.array([1]), s, rule_in_only=True
+        )
+        np.testing.assert_allclose(scanned, np.array([0.60]), rtol=0.0, atol=1e-12)
+
     def test_primary_max_budget_never_forces_ineligible_scans(self):
         n, T, budget = 100, m.BASE["T"], 0.15
         pri = np.tile(np.linspace(0.01, 0.50, T), (n, 1))
