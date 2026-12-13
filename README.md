@@ -1,11 +1,11 @@
-# Time-Constrained Fuzzy Digital Twin for Selective OPM-MCG Invocation
+# Time-Constrained Fuzzy Digital-Twin-Inspired Decision Framework for Selective OPM-MCG Invocation
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
 
 Reference implementations, reproducible Monte Carlo benchmark scripts, experimental results, and 300-DPI publication figures for:
 
-> **Time-Constrained Fuzzy Digital Twin for Selective OPM-MCG Invocation in Resource-Constrained Cardiac Care: A Falsifiable Decision Framework**
+> **Time-Constrained Fuzzy Digital-Twin-Inspired Decision Framework for Selective OPM-MCG Invocation in Resource-Constrained Cardiac Care**
 
 ## Revision Status
 
