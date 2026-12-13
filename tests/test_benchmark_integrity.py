@@ -123,6 +123,27 @@ class TestBenchmarkIntegrity(unittest.TestCase):
         expected = np.array([0.0, 1.0, 1.0, 0.0, 0.375])
         np.testing.assert_allclose(m.soft_discordance(a, b), expected, rtol=0.0, atol=1e-12)
 
+    def test_holm_adjustment_and_paired_confidence_intervals(self):
+        adjusted = m.holm_adjust([0.01, 0.04, 0.03])
+        np.testing.assert_allclose(adjusted, np.array([0.03, 0.06, 0.06]), atol=1e-12)
+
+        runs = []
+        for delta in [0.8, 1.0, 1.2, 0.9, 1.1]:
+            runs.append({
+                "VOI": {"netben": 10.0 + delta},
+                "Risk": {"netben": 10.0},
+                "Random": {"netben": 9.0},
+            })
+        contrasts = [("VOI", "Risk"), ("VOI", "Random")]
+        result = m.paired_tests(runs, contrasts, metrics=("netben",))["netben"]
+        item = result["VOI minus Risk"]
+        self.assertEqual(item["n_pairs"], 5)
+        self.assertLess(item["ci95_low"], item["mean"])
+        self.assertGreater(item["ci95_high"], item["mean"])
+        self.assertIn("p_holm_ttest", item)
+        self.assertIn("p_holm_wilcoxon", item)
+        self.assertAlmostEqual(item["p_holm"], item["p_holm_ttest"])
+
     def test_markov_burst_and_ar1_dynamics(self):
         s=dict(m.BASE); rng=np.random.default_rng(7)
         D=m.simulate_cohort(2000,s,rng,compute_bayes=True)
