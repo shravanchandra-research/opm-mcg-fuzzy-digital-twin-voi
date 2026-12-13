@@ -566,7 +566,9 @@ def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None, beliefs=None):
     wt = np.exp(-np.where(got, (inv + 1) * s['dt'], T * s['dt']) / s['tau_c'])
     nb_d = 1000.0 * (float((wt * (act & (y == 1))).sum()) / nf - (float((wt * (act & (y == 0))).sum()) / nf) * th / (1.0 - th)) - 1000.0 * s['c_test'] * inv_r
     hp = bool((y == 1).any())
-    eligible_r = float(inv_r if raw_rate is None else raw_rate)\n    budget_r = float(s.get('budget', 1.0))\n    return dict(recall=float(got[y == 1].mean()) if hp else 0.0, missed=float((~act)[y == 1].mean()) if hp else 0.0, netben=float(nb_g), netben_cost=float(nb_c), netben_disc=float(nb_d), ttd_med=float(np.median((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), ttd_mean=float(np.mean((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), inv_rate=inv_r, raw_rate=eligible_r, eligible_rate=eligible_r, unused_capacity_rate=max(0.0, budget_r - inv_r), budget_utilization=(inv_r / budget_r if budget_r > 0 else 0.0), forced_scan_rate=max(0.0, inv_r - eligible_r))
+    eligible_r = float(inv_r if raw_rate is None else raw_rate)
+    budget_r = float(s.get('budget', 1.0))
+    return dict(recall=float(got[y == 1].mean()) if hp else 0.0, missed=float((~act)[y == 1].mean()) if hp else 0.0, netben=float(nb_g), netben_cost=float(nb_c), netben_disc=float(nb_d), ttd_med=float(np.median((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), ttd_mean=float(np.mean((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), inv_rate=inv_r, raw_rate=eligible_r, eligible_rate=eligible_r, unused_capacity_rate=max(0.0, budget_r - inv_r), budget_utilization=(inv_r / budget_r if budget_r > 0 else 0.0), forced_scan_rate=max(0.0, inv_r - eligible_r))
 
 
 
