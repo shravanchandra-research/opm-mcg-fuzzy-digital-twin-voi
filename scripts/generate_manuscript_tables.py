@@ -33,7 +33,8 @@ def main(path='results/stage3_q1_results.json'):
     md = [f'# Benchmark Manuscript Tables (N = {d.get("n_reps", 30)} Replicates)\n\n']
     for mode in ['standard', 'rule_in_only']:
         md.append(md_table(f'module1_main [{mode}]', d['module1_main'][mode]['policies']))
-        md.append(md_table(f'module1_paired_netben [{mode}]', d['module1_main'][mode]['paired_tests']['netben'], ['n_pairs', 'mean', 'sd', 'ci95_low', 'ci95_high', 'cohens_dz', 'p_holm_ttest', 'p_holm_wilcoxon']))
+        for metric in ['netben', 'netben_cost', 'netben_disc']:
+            md.append(md_table(f'module1_paired_{metric} [{mode}]', d['module1_main'][mode]['paired_tests'][metric], ['n_pairs', 'mean', 'sd', 'ci95_low', 'ci95_high', 'cohens_dz', 'p_holm_ttest', 'p_holm_wilcoxon']))
     md.append(md_table('module1_calibration', d['module1_calibration']))
     for pol_ab, ab_dict in d['module3_ablations'].items(): md.append(md_table(f'module3_ablations [{pol_ab}]', ab_dict))
     for gkey in ['module6_budget_sweep', 'module6_prevalence_sweep', 'module4_se_sp_grid', 'module5_isf_grid', 'module8_cost_sweep']:
