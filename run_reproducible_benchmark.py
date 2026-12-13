@@ -1,5 +1,5 @@
 """
-Memory-Safe Reproducible Benchmark CLI Runner
+Memory-Safe Reproducible In-Silico Benchmark CLI Runner
 =============================================
 Supports sequential (--workers 1) or bounded-parallel execution, automatic garbage collection,
 and checkpoint resumption across all 7 experimental modules.
@@ -64,7 +64,7 @@ def _worker_cost_sweep(seed):
     return seed, res
 
 def main():
-    parser = argparse.ArgumentParser(description="Run reproducible OPM-MCG Fuzzy Digital Twin VOI benchmark.")
+    parser = argparse.ArgumentParser(description="Run reproducible OPM-MCG Digital-Twin-inspired VOI benchmark.")
     parser.add_argument("--reps", type=int, default=30, help="Number of Monte Carlo replicates (default: 30, seeds 1000..1029)")
     parser.add_argument("--workers", type=int, default=1, help="Number of worker processes (default: 1 for low memory)")
     parser.add_argument("--resume-ckpt", type=str, default=None, help="Optional JSON checkpoint containing precomputed primary replicate tuples")
@@ -287,7 +287,7 @@ def main():
     with open(args.output, "w") as f:
         json.dump(final, f, indent=2)
 
-    print(f"Done! Saved all 7 modules to {args.output} in {time.time() - t_start:.1f}s.", flush=True)
+    print(f"Done! Saved all experimental modules to {args.output} in {time.time() - t_start:.1f}s.", flush=True)
 
 
 if __name__ == "__main__":
