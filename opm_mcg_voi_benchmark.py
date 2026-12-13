@@ -488,7 +488,7 @@ def enforce_exact_quota_benchmark(inv, priority_score, budget, rng=None):
     if priority_score.ndim == 1:
         priority_score = priority_score[:, None]
     n, T = priority_score.shape
-    k = int(round(budget * n))
+    k = int(np.floor(float(budget) * n + 1e-12))
     out = np.asarray(inv, dtype=int).copy()
     if k <= 0:
         return np.full(n, -1, dtype=int)
@@ -521,7 +521,7 @@ def enforce_exact_budget(inv, priority_score, budget, rng=None):
 
 def clairvoyant_oracle_inv(D, s, rule_in_only=False):
     n, T = D['p_exact'].shape
-    k_bud = int(round(s['budget'] * n))
+    k_bud = int(np.floor(float(s['budget']) * n + 1e-12))
     th = s['theta']
     y = D['y'][:, None]
     pref = D['p_exact']
@@ -672,7 +672,7 @@ def run_replicate(seed, s, want_nn=True, want_platt=True):
             )
 
         rand_inv = np.full(s["n_test"], -1, dtype=int)
-        rand_inv[rng.choice(s["n_test"], int(round(b * s["n_test"])), replace=False)] = 0
+        rand_inv[rng.choice(s["n_test"], int(np.floor(float(b) * s["n_test"] + 1e-12)), replace=False)] = 0
         res["Random"] = evaluate_policy(test, rand_inv, s, rule_in_only=ri)
         res["No MCG"] = evaluate_policy(test, np.full(s["n_test"], -1, dtype=int), s, rule_in_only=ri)
         res["MCG for all"] = evaluate_policy(test, np.zeros(s["n_test"], dtype=int), s, rule_in_only=ri)
