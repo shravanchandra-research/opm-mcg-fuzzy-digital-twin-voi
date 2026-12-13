@@ -147,6 +147,13 @@ class TestBenchmarkIntegrity(unittest.TestCase):
         self.assertIn("p_holm_wilcoxon", item)
         self.assertAlmostEqual(item["p_holm"], item["p_holm_ttest"])
 
+    def test_scanner_operating_window(self):
+        self.assertEqual(m._next_scanner_open_time(0.0, 12), 480.0)
+        self.assertEqual(m._next_scanner_open_time(1300.0, 12), 1920.0)
+        self.assertEqual(m._next_scanner_open_time(100.0, 16), 360.0)
+        self.assertEqual(m._next_scanner_open_time(100.0, 24), 100.0)
+        self.assertEqual(m._next_scanner_open_time(1320.0, 16), 1800.0)
+
     def test_markov_burst_and_ar1_dynamics(self):
         s=dict(m.BASE); rng=np.random.default_rng(7)
         D=m.simulate_cohort(2000,s,rng,compute_bayes=True)
