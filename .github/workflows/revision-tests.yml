@@ -24,6 +24,6 @@ jobs:
           pip install -r requirements.txt
       - name: Compile Python modules
         run: |
-          python -m py_compile opm_mcg_voi_benchmark.py run_stage3_full.py run_reproducible_benchmark.py scripts/generate_manuscript_tables.py
+          python -m py_compile opm_mcg_voi_benchmark.py run_stage3_full.py run_reproducible_benchmark.py run_deescalation_diagnostics.py scripts/generate_manuscript_tables.py
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
