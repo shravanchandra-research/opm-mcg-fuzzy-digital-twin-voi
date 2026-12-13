@@ -157,6 +157,26 @@ class TestBenchmarkIntegrity(unittest.TestCase):
         self.assertEqual(m._next_scanner_open_time(100.0, 24), 100.0)
         self.assertEqual(m._next_scanner_open_time(1320.0, 16), 1800.0)
 
+    def test_negative_mcg_deescalation_and_future_recovery_metrics(self):
+        s = dict(m.BASE, budget=0.67)
+        D = {
+            "y": np.array([1, 1, 0], dtype=int),
+            "mcg": np.array([0, 1, 0], dtype=int),
+            "p_exact": np.array([
+                [0.10, 0.20, 0.90],
+                [0.20, 0.80, 0.90],
+                [0.05, 0.05, 0.05],
+            ], dtype=float),
+        }
+        inv = np.array([1, 1, -1], dtype=int)
+        standard = m.evaluate_policy(D, inv, s, rule_in_only=False)
+        self.assertEqual(standard["raw_negative_deescalation_count"], 1)
+        self.assertEqual(standard["true_high_risk_deescalation_count"], 1)
+        self.assertEqual(standard["future_wearable_recovery_count"], 1)
+        guarded = m.evaluate_policy(D, inv, s, rule_in_only=True)
+        self.assertEqual(guarded["raw_negative_deescalation_count"], 1)
+        self.assertEqual(guarded["effective_negative_deescalation_count"], 0)
+
     def test_markov_burst_and_ar1_dynamics(self):
         s=dict(m.BASE); rng=np.random.default_rng(7)
         D=m.simulate_cohort(2000,s,rng,compute_bayes=True)
