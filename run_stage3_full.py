@@ -152,9 +152,9 @@ def _worker_main_and_derived(seed):
     # --- Module 7: Single-Scanner Queueing on Actual VOI Stopping Policies ---
     queue_res = {}
     for pol_label, inv_pol, bel_pol in [
-        ("Fuzzy + VOI (Isotonic)", saved_invs["standard"]["Fuzzy + VOI (Isotonic)"], fz_iso_t),
+        ("Oracle Bayes + VOI", saved_invs["standard"]["Oracle Bayes + VOI"], test["p_exact"]),
         ("Logistic + VOI", saved_invs["standard"]["Logistic + VOI"], lr_t),
-        ("Fuzzy rules", saved_invs["standard"]["Fuzzy rules"], fz_iso_t),
+        ("Fuzzy + VOI (Isotonic)", saved_invs["standard"]["Fuzzy + VOI (Isotonic)"], fz_iso_t),
     ]:
         queue_res[pol_label] = {}
         for load in [96, 400]:
