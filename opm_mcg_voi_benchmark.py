@@ -18,6 +18,7 @@ Stage 2-3 Scientific Reconstruction:
 
 import json
 import time
+import weakref
 import numpy as np
 from scipy import stats
 from sklearn.linear_model import LogisticRegression
@@ -373,21 +374,60 @@ def sequential_threshold_policy(dev_score, test_score, budget, kappa=0.3):
 
 _DP_DISC_CACHE = {}
 
-def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None):
+
+def estimate_markov_transitions(bin_states, n_bins):
+    """Estimate time-indexed transitions and repair unobserved source bins.
+
+    A source bin with no development observations at a particular time has no
+    empirical outgoing transition. Its row is assigned the transition row of
+    the nearest occupied source bin at that time, rather than left as all zeros.
+    """
+    bin_states = np.asarray(bin_states, dtype=int)
+    if bin_states.ndim != 2:
+        raise ValueError("bin_states must have shape (n_patients, n_epochs)")
+    n, T = bin_states.shape
+    P = np.zeros((T - 1, n_bins, n_bins), dtype=float)
+    fallback_rows = 0
+    for t in range(T - 1):
+        counts = np.bincount(
+            bin_states[:, t] * n_bins + bin_states[:, t + 1],
+            minlength=n_bins * n_bins
+        ).reshape(n_bins, n_bins).astype(float)
+        row_totals = counts.sum(axis=1)
+        occupied = np.flatnonzero(row_totals > 0)
+        if occupied.size == 0:
+            raise ValueError(f"No observed source states at epoch {t}")
+        for b in range(n_bins):
+            if row_totals[b] > 0:
+                P[t, b] = counts[b] / row_totals[b]
+            else:
+                nearest = occupied[np.argmin(np.abs(occupied - b))]
+                P[t, b] = counts[nearest] / row_totals[nearest]
+                fallback_rows += 1
+    return P, fallback_rows
+
+
+def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None, return_diagnostics=False):
     """Finite-horizon VOI optimal stopping with explicit test cost c_test & Lagrangian shadow price lambda."""
     T = pdev.shape[1]
     K = s["dp_bins"] if n_bins is None else n_bins
     ckey = (id(pdev), id(ptest), K)
-    if ckey in _DP_DISC_CACHE:
-        B, bd, bt, P = _DP_DISC_CACHE[ckey]
+    entry = _DP_DISC_CACHE.get(ckey)
+    if entry is not None and entry[0]() is pdev and entry[1]() is ptest:
+        B, bd, bt, P, fallback_rows = entry[2:]
     else:
         edges = np.unique(np.quantile(pdev.ravel(), np.linspace(0.0, 1.0, K + 1)[1:-1]))
         B = len(edges) + 1
         bd, bt = np.digitize(pdev, edges), np.digitize(ptest, edges)
-        P = np.zeros((T - 1, B, B))
-        for t in range(T - 1):
-            counts = np.bincount(bd[:, t] * B + bd[:, t + 1], minlength=B * B).reshape(B, B).astype(float)
-            P[t] = counts / np.maximum(counts.sum(1, keepdims=True), 1.0)
+        P, fallback_rows = estimate_markov_transitions(bd, B)
+        stale = [key for key, value in _DP_DISC_CACHE.items()
+                 if value[0]() is None or value[1]() is None]
+        for key in stale:
+            _DP_DISC_CACHE.pop(key, None)
+        if len(_DP_DISC_CACHE) > 24:
+            _DP_DISC_CACHE.clear()
+        _DP_DISC_CACHE[ckey] = (weakref.ref(pdev), weakref.ref(ptest),
+                                B, bd, bt, P, fallback_rows)
         if len(_DP_DISC_CACHE) > 24:
             _DP_DISC_CACHE.clear()
         _DP_DISC_CACHE[ckey] = (B, bd, bt, P)
@@ -428,6 +468,14 @@ def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None):
     stop_star = solve(hi)
     hit = stop_star[t_idx, bt]
     inv_raw = np.where(hit.any(1), hit.argmax(1), -1)
+    diagnostics = {
+        "dp_bins": int(B),
+        "transition_fallback_rows": int(fallback_rows),
+        "transition_rows_total": int((T - 1) * B),
+        "transition_fallback_fraction": float(fallback_rows / max((T - 1) * B, 1)),
+    }
+    if return_diagnostics:
+        return inv_raw, float(hi), diagnostics
     return inv_raw, float(hi)
 
 
