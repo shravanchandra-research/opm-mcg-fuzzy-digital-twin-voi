@@ -10,7 +10,7 @@ def fmt(v, d=2):
         return '--' if math.isnan(v) else f'{v:.{d}f}'
     return str(v)
 
-DEC = {'recall': 3, 'missed': 3, 'netben': 2, 'netben_cost': 2, 'netben_disc': 2, 'ttd_med': 1, 'ttd_mean': 1, 'inv_rate': 3, 'raw_rate': 3, 'lambda': 4, 'brier': 4, 'ece': 4, 'auroc': 3, 'auprc': 3, 'wait_mean': 1, 'wait_p95': 1, 'renege': 3, 'util': 3, 'mean': 2, 'sd': 2, 'cohens_dz': 2, 'p_holm': 4}
+DEC = {'recall': 3, 'missed': 3, 'netben': 2, 'netben_cost': 2, 'netben_disc': 2, 'ttd_med': 1, 'ttd_mean': 1, 'inv_rate': 3, 'raw_rate': 3, 'lambda': 4, 'brier': 4, 'ece': 4, 'auroc': 3, 'auprc': 3, 'wait_mean': 1, 'wait_p95': 1, 'renege': 3, 'util': 3, 'mean': 2, 'sd': 2, 'cohens_dz': 2, 'p_holm': 4, 'p_holm_ttest': 4, 'p_holm_wilcoxon': 4, 'ci95_low': 2, 'ci95_high': 2, 'n_pairs': 0}
 
 def md_table(title, rows_dict, cols=None):
     if not rows_dict:
@@ -33,7 +33,7 @@ def main(path='results/stage3_q1_results.json'):
     md = [f'# Benchmark Manuscript Tables (N = {d.get("n_reps", 30)} Replicates)\n\n']
     for mode in ['standard', 'rule_in_only']:
         md.append(md_table(f'module1_main [{mode}]', d['module1_main'][mode]['policies']))
-        md.append(md_table(f'module1_paired_netben [{mode}]', d['module1_main'][mode]['paired_tests']['netben'], ['mean', 'sd', 'cohens_dz', 'p_holm']))
+        md.append(md_table(f'module1_paired_netben [{mode}]', d['module1_main'][mode]['paired_tests']['netben'], ['n_pairs', 'mean', 'sd', 'ci95_low', 'ci95_high', 'cohens_dz', 'p_holm_ttest', 'p_holm_wilcoxon']))
     md.append(md_table('module1_calibration', d['module1_calibration']))
     for pol_ab, ab_dict in d['module3_ablations'].items(): md.append(md_table(f'module3_ablations [{pol_ab}]', ab_dict))
     for gkey in ['module6_budget_sweep', 'module6_prevalence_sweep', 'module4_se_sp_grid', 'module5_isf_grid', 'module8_cost_sweep']:
