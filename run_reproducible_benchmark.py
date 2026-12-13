@@ -131,6 +131,18 @@ def main():
             trace_fuzzy_voi=bm.summarise_list([r["_meta"]["trace_fuzzy_voi"] for r in runs_m]),
             lambdas={p: bm.summarise_list([r["_meta"]["lambdas"][p] for r in runs_m])
                      for p in runs_m[0]["_meta"]["lambdas"]},
+            dp_transition_fallback_fraction={
+                p: bm.summarise_list([
+                    r["_meta"]["dp_transition_diagnostics"][p]["transition_fallback_fraction"]
+                    for r in runs_m
+                ]) for p in runs_m[0]["_meta"]["dp_transition_diagnostics"]
+            },
+            dp_transition_fallback_rows={
+                p: bm.summarise_list([
+                    r["_meta"]["dp_transition_diagnostics"][p]["transition_fallback_rows"]
+                    for r in runs_m
+                ]) for p in runs_m[0]["_meta"]["dp_transition_diagnostics"]
+            },
             pooled_ttd_fuzzy_voi=[float(np.median(pooled_fz)), float(np.quantile(pooled_fz, 0.25)), float(np.quantile(pooled_fz, 0.75)), float(np.mean(pooled_fz))],
             pooled_ttd_lr_voi=[float(np.median(pooled_lr)), float(np.quantile(pooled_lr, 0.25)), float(np.quantile(pooled_lr, 0.75)), float(np.mean(pooled_lr))],
             pooled_ttd_oracle_voi=[float(np.median(pooled_ob)), float(np.quantile(pooled_ob, 0.25)), float(np.quantile(pooled_ob, 0.75)), float(np.mean(pooled_ob))],
