@@ -16,7 +16,8 @@ Reference implementations, reproducible Monte Carlo benchmark scripts, experimen
 - `opm_mcg_voi_benchmark.py`: Core benchmark library (state-space cohort simulator, exact 4x4 Bayes filter, 10-rule Takagi-Sugeno fuzzy model, backward-induction VOI optimal stopping, Lagrangian budget bisection, maximum-budget allocation, and single-scanner priority queueing)
 - `run_reproducible_benchmark.py`: Memory-safe CLI runner (`--reps`, `--workers`, `--resume-ckpt`, `--output`) with full hyperparameter manifest export (`results/config.json`)
 - `run_stage3_full.py`: Full 30-replicate parallel benchmark runner across all 8 validation modules
-- `scripts/`: Automated manuscript table generator (`generate_manuscript_tables.py`), 300-DPI figure generator (`generate_q1_figures.py`), and DOCX assembly script (`build_v4_manuscript.py`)
+- `manuscript/REVISION_METHODS_AND_RESULTS.md`: corrected allocation/evaluation protocol, benchmark summary, and limitations for the journal revision
+- `scripts/`: Automated manuscript table generator (`generate_manuscript_tables.py`), 300-DPI figure generator (`generate_q1_figures.py`), and legacy DOCX assembly script (`build_v4_manuscript.py`; verify source/results before using)
 - `tests/`: Unit and mathematical invariance tests (`python -m unittest discover -s tests -v`)
 - `results/`: Aggregated 30-replicate Monte Carlo results (`stage3_q1_results.json`), configuration manifest (`config.json`), Markdown tables (`manuscript_tables.md`), and publication figures (`Fig1.png`–`Fig6.png`)
 
