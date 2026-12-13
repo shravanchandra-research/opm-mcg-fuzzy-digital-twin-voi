@@ -116,6 +116,8 @@ def main():
         "daily_open_windows": {"12": "08:00-20:00", "16": "06:00-22:00", "24": "continuous"},
         "queue_arrivals": "Only patients selected for MCG enter the scanner queue; hospital arrival load is not scanner arrival load",
         "theoretical_capacity": "operating_hours * 60 / 20 examinations per day, before downtime and staffing constraints",
+        "closing_rule": "An examination started before closing may finish after closing; the next examination waits until the next opening",
+        "queue_policies": ["Oracle Bayes + VOI", "Logistic + VOI", "Fuzzy + VOI (Isotonic)"],
     }
     final = {"config": bm.BASE, "n_reps": args.reps, "allocation_protocol": allocation_protocol, "evaluation_protocol": evaluation_protocol, "queueing_protocol": queueing_protocol}
     contrasts = [
