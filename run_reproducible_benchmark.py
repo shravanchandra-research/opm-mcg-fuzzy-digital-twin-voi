@@ -101,7 +101,14 @@ def main():
         "secondary": "Retrospective exact-quota benchmark; may add patients outside the DP stopping set",
         "secondary_result_suffix": "[Exact-quota benchmark]",
     }
-    final = {"config": bm.BASE, "n_reps": args.reps, "allocation_protocol": allocation_protocol}
+    evaluation_protocol = {
+        "common_horizon": "Final wearable observation epoch for scanned and unscanned patients",
+        "reference_probability": "Generative exact Bayesian posterior p_exact unless an ablation explicitly supplies an alternative belief trajectory",
+        "mcg_update": "Apply the MCG likelihood once to the final wearable posterior for scanned patients only",
+        "conditional_independence_assumption": "The simulator generates MCG results independently of wearable observations conditional on the latent outcome y",
+        "allocation_vs_evaluation": "Policy-specific calibrated probabilities govern allocation; common reference posterior governs primary outcome classification",
+    }
+    final = {"config": bm.BASE, "n_reps": args.reps, "allocation_protocol": allocation_protocol, "evaluation_protocol": evaluation_protocol}
     contrasts = [
         ("Clairvoyant Oracle", "Oracle Bayes + VOI"),
         ("Oracle Bayes + VOI", "Fuzzy + VOI (Isotonic)"),
@@ -251,7 +258,7 @@ def main():
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
     import platform, scipy, sklearn
-    cfg_meta = {"benchmark_version": "2.1.0-revision", "n_reps": args.reps, "seeds": seeds, "base_config": bm.BASE, "allocation_protocol": allocation_protocol, "cost_sweep_grid": [0.0005, 0.001, 0.002, 0.005, 0.010, 0.020, 0.050], "environment": {"python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__, "sklearn": sklearn.__version__}}
+    cfg_meta = {"benchmark_version": "2.1.0-revision", "n_reps": args.reps, "seeds": seeds, "base_config": bm.BASE, "allocation_protocol": allocation_protocol, "evaluation_protocol": evaluation_protocol, "cost_sweep_grid": [0.0005, 0.001, 0.002, 0.005, 0.010, 0.020, 0.050], "environment": {"python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__, "sklearn": sklearn.__version__}}
     with open(os.path.join(out_dir if out_dir else ".", "config.json"), "w") as fc:
         json.dump(cfg_meta, fc, indent=2)
 
