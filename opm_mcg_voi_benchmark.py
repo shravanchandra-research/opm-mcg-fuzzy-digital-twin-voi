@@ -701,6 +701,7 @@ def run_replicate(seed, s, want_nn=True, want_platt=True):
         res = {}
         invs_m = {}
         lambdas = {}
+        dp_diagnostics = {}
 
         for pname, (sd, st) in scores.items():
             inv_raw = sequential_threshold_policy(sd, st, b)
@@ -722,13 +723,14 @@ def run_replicate(seed, s, want_nn=True, want_platt=True):
             voi_specs.append(("Fuzzy + VOI (Platt)", fz_plt_d, fz_plt_t))
 
         for pname, pd_, pt_ in voi_specs:
-            inv_raw, lam = dp_voi_policy(pd_, pt_, s, rule_in_only=ri)
+            inv_raw, lam, dp_info = dp_voi_policy(pd_, pt_, s, rule_in_only=ri, return_diagnostics=True)
             raw_r = float((inv_raw >= 0).mean())
             voi_patient = expected_voi(pt_, s, rule_in_only=ri)
             pri = dp_patient_priority(pt_, s, lam, rule_in_only=ri)
             inv = enforce_max_budget(inv_raw, pri, b)
             invs_m[pname] = inv
             lambdas[pname] = lam
+            dp_diagnostics[pname] = dp_info
             res[pname] = evaluate_policy(test, inv, s, rule_in_only=ri, raw_rate=raw_r)
             quota_priority = voi_patient + 1e-9 * pt_
             inv_quota = enforce_exact_quota_benchmark(inv_raw, quota_priority, b, rng)
@@ -748,6 +750,7 @@ def run_replicate(seed, s, want_nn=True, want_platt=True):
         dom_vals = fz_dom[np.flatnonzero(got_fz_voi), invs_m["Fuzzy + VOI (Isotonic)"][got_fz_voi]]
         res["_meta"] = dict(
             lambdas=lambdas,
+            dp_transition_diagnostics=dp_diagnostics,
             trace_fuzzy_voi=float((dom_vals >= 0.5).mean()) if len(dom_vals) > 0 else 0.0,
             pooled_ttd_fuzzy_voi=((invs_m["Fuzzy + VOI (Isotonic)"][got_fz_voi] + 1) * s["dt"]).tolist(),
             pooled_ttd_lr_voi=((invs_m["Logistic + VOI"][invs_m["Logistic + VOI"] >= 0] + 1) * s["dt"]).tolist(),
