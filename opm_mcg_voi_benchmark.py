@@ -230,6 +230,11 @@ def extract_features(D, k, include_trop=True):
 # ==============================================================================
 # 3. ZERO-ORDER TAKAGI-SUGENO FUZZY DIGITAL TWIN
 # ==============================================================================
+def soft_discordance(a, b):
+    """Continuous soft-discordance activation; not a canonical fuzzy XOR."""
+    return np.maximum(a, b) * (1.0 - a * b)
+
+
 def _up(x, a, b):
     return np.clip((x - a) / (b - a), 0.0, 1.0)
 
@@ -263,7 +268,7 @@ def fuzzy_infer(D, k, w_isf, crisp=False, use_pretest=True, active_channels=(0, 
         disc * clean,
         disc * (1.0 - clean),
         spo * bp,
-        np.maximum(spo, bp) * (1.0 - spo * bp),
+        soft_discordance(spo, bp),
         w_isf * rise * (1.0 - steep),
         w_isf * steep,
         hi * disc,
