@@ -214,11 +214,16 @@ def main():
     final["module7_queue"] = {
         pol_label: {
             load: {
-                emode: {
-                    qmode: r3.agg_dict_runs([x[7][pol_label][load][emode][qmode] for x in main_out])
-                    for qmode in ["FIFO", "VOI-Priority"]
+                hours: {
+                    emode: {
+                        qmode: r3.agg_dict_runs([
+                            x[7][pol_label][load][hours][emode][qmode] for x in main_out
+                        ])
+                        for qmode in ["FIFO", "VOI-Priority"]
+                    }
+                    for emode in ["fixed", "stochastic"]
                 }
-                for emode in ["fixed", "stochastic"]
+                for hours in ["12", "16", "24"]
             }
             for load in ["96", "400"]
         }
