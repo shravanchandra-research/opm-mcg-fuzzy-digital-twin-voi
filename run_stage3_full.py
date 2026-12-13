@@ -102,7 +102,7 @@ def _worker_main_and_derived(seed):
             se_sp_grid[key][pname] = bm.evaluate_policy(test_op, inv, s_op, raw_rate=float((inv_raw >= 0).mean()))
 
         rand_inv = np.full(s["n_test"], -1, dtype=int)
-        rand_inv[rng.choice(s["n_test"], int(round(s["budget"] * s["n_test"])), replace=False)] = 0
+        rand_inv[rng.choice(s["n_test"], int(np.floor(float(s["budget"]) * s["n_test"] + 1e-12)), replace=False)] = 0
         se_sp_grid[key]["Random"] = bm.evaluate_policy(test_op, rand_inv, s_op)
         se_sp_grid[key]["No MCG"] = bm.evaluate_policy(test_op, np.full(s["n_test"], -1, dtype=int), s_op)
 
@@ -138,7 +138,7 @@ def _worker_main_and_derived(seed):
             inv = bm.enforce_max_budget(inv_raw, st, b_val, rng)
             bres[pname] = bm.evaluate_policy(test, inv, sb, raw_rate=float((inv_raw >= 0).mean()))
         rand_inv = np.full(s["n_test"], -1, dtype=int)
-        rand_inv[rng.choice(s["n_test"], int(round(b_val * s["n_test"])), replace=False)] = 0
+        rand_inv[rng.choice(s["n_test"], int(np.floor(float(b_val) * s["n_test"] + 1e-12)), replace=False)] = 0
         bres["Random"] = bm.evaluate_policy(test, rand_inv, sb)
         bres["No MCG"] = bm.evaluate_policy(test, np.full(s["n_test"], -1, dtype=int), sb)
         bres["Clairvoyant Oracle"] = bm.evaluate_policy(test, bm.clairvoyant_oracle_inv(test, sb, False), sb)
