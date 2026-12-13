@@ -428,10 +428,6 @@ def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None, return_diagno
             _DP_DISC_CACHE.clear()
         _DP_DISC_CACHE[ckey] = (weakref.ref(pdev), weakref.ref(ptest),
                                 B, bd, bt, P, fallback_rows)
-        if len(_DP_DISC_CACHE) > 24:
-            _DP_DISC_CACHE.clear()
-        _DP_DISC_CACHE[ckey] = (B, bd, bt, P)
-
     disc = np.exp(-(np.arange(T) + 1) * s["dt"] / s["tau_c"])
     v = expected_voi(pdev, s, rule_in_only=rule_in_only)
     mv = np.zeros((T, B))
