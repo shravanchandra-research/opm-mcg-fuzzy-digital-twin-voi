@@ -39,6 +39,9 @@ def _worker_main_and_derived(seed):
                 pri = bm.dp_patient_priority(pt_, s, lam, rule_in_only=False)
                 inv = bm.enforce_max_budget(inv_raw, pri, s["budget"], rng)
             ev = bm.evaluate_policy(test, inv, s, rule_in_only=False, raw_rate=raw_r)
+            ev["dev_eligible_rate"] = dp_diag["dev_eligible_rate"]
+            ev["test_eligible_rate"] = dp_diag["test_eligible_rate"]
+            ev["development_budget_slack"] = dp_diag["development_budget_slack"]
             ev["transition_fallback_fraction"] = dp_diag["transition_fallback_fraction"]
             ev["mean_fallback_fraction"] = dp_diag["mean_fallback_fraction"]
             agree = float(((inv >= 0) == (ref_inv >= 0)).mean())
