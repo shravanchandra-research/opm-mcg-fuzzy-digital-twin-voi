@@ -836,7 +836,7 @@ def holm_adjust(p_values):
     return adjusted
 
 
-def paired_tests(runs, contrasts, metrics=("netben", "missed", "ttd_med")):
+def paired_tests(runs, contrasts, metrics=("netben", "netben_cost", "netben_disc", "missed", "ttd_med")):
     raw = {}
     for metric in metrics:
         pvals_t, pvals_w, keys = [], [], []
