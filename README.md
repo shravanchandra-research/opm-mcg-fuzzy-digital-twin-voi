@@ -49,7 +49,7 @@ While the current baseline configuration evaluates a controlled synthetic genera
 
 | Simulated Data Stream | Candidate Public Dataset | Repository | Potential Future Use (Not Used for Current Patient-Level Validation) |
 | :--- | :--- | :--- | :--- |
-| **12-Lead ECG ($y_t^{\text{ECG}}$)** | [PTB-XL](https://physionet.org/content/ptb-xl/) / [PTB Diagnostic ECG](https://physionet.org/content/ptbdb/) | PhysioNet | Acute/subacute myocardial infarction & ST-T ischemia priors |
-| **Serial Troponin & Triage ($y_t^{\text{trop}}$)** | [MIMIC-IV](https://physionet.org/content/mimiciv/) / [MIMIC-IV-ED](https://physionet.org/content/mimic-iv-ed/) | PhysioNet | Emergency chest-pain arrival rates & longitudinal hs-cTn trajectories |
-| **Wearable Physiology ($y_t^{\text{wear}}$)** | [WESAD](https://archive.ics.uci.edu/dataset/465/wesad+wearable+stress+and+affect+detection) / [PPG-DaLiA](https://archive.ics.uci.edu/dataset/495/ppg+dalia) | UCI / PhysioNet | Continuous PPG, HRV, and motion-artifact noise baselines |
-| **Biomagnetic Sensor ($y_t^{\text{MCG}}$)** | Open Multi-Channel MCG & OPM Cardiac Archives | PhysioNet / Zenodo | Cardiac dipole forward-model & sensor noise-floor verification |
+| **12-Lead ECG ($y_t^{\text{ECG}}$)** | [PTB-XL](https://physionet.org/content/ptb-xl/) / [PTB Diagnostic ECG](https://physionet.org/content/ptbdb/) | PhysioNet | ECG morphology and diagnostic-label context; not OPM-MCG validation |
+| **Serial Troponin & Triage ($y_t^{\text{trop}}$)** | [MIMIC-IV](https://physionet.org/content/mimiciv/) / [MIMIC-IV-ED](https://physionet.org/content/mimic-iv-ed/) | PhysioNet | Candidate clinical endpoint and biomarker context; not used to estimate current synthetic parameters |
+| **Wearable Physiology ($y_t^{\text{wear}}$)** | [WESAD](https://archive.ics.uci.edu/dataset/465/wesad+wearable+stress+and+affect+detection) / [PPG-DaLiA](https://archive.ics.uci.edu/dataset/495/ppg+dalia) | UCI / PhysioNet | Candidate signal-quality and motion-artifact context; cohorts are not CVD validation cohorts |
+| **Biomagnetic Sensor ($y_t^{\text{MCG}}$)** | Candidate MCG/OPM cardiac archives | PhysioNet / Zenodo | Future forward-model and sensor-noise validation; archive suitability and provenance must be verified |
