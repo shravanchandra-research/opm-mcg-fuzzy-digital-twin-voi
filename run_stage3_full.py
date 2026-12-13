@@ -159,11 +159,16 @@ def _worker_main_and_derived(seed):
         queue_res[pol_label] = {}
         for load in [96, 400]:
             queue_res[pol_label][str(load)] = {}
-            for emode in ["fixed", "stochastic"]:
-                qrng = np.random.default_rng(seed + 90000 + load + (0 if emode == "fixed" else 7))
-                queue_res[pol_label][str(load)][emode] = bm.simulate_queue(
-                    inv_pol, bel_pol, test["y"], s, qrng, load_per_day=load, exam_mode=emode
-                )
+            for hours in [12, 16, 24]:
+                queue_res[pol_label][str(load)][str(hours)] = {}
+                for emode in ["fixed", "stochastic"]:
+                    qrng = np.random.default_rng(
+                        seed + 90000 + load + hours * 100 + (0 if emode == "fixed" else 7)
+                    )
+                    queue_res[pol_label][str(load)][str(hours)][emode] = bm.simulate_queue(
+                        inv_pol, bel_pol, test["y"], s, qrng,
+                        load_per_day=load, exam_mode=emode, operating_hours=hours
+                    )
 
     return seed, out_modes, cal, dp_conv, ablations, se_sp_grid, budget_sweep, queue_res
 
