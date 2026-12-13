@@ -124,6 +124,12 @@ def main():
         ("Fuzzy + VOI (Isotonic)", "No MCG"),
         ("Fuzzy + VOI (Isotonic)", "Fuzzy + VOI (Platt)"),
         ("Fuzzy rules", "Crisp rules"),
+        ("Oracle Bayes + VOI", "Oracle Bayes + VOI [Exact-quota benchmark]"),
+        ("Logistic + VOI", "Logistic + VOI [Exact-quota benchmark]"),
+        ("Fuzzy + VOI (Isotonic)", "Fuzzy + VOI (Isotonic) [Exact-quota benchmark]"),
+        ("Logistic regression", "Logistic regression [Exact-quota benchmark]"),
+        ("Fuzzy rules", "Fuzzy rules [Exact-quota benchmark]"),
+        ("Crisp rules", "Crisp rules [Exact-quota benchmark]"),
     ]
 
     final["module1_main"] = {}
