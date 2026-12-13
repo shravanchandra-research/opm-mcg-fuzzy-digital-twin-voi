@@ -47,7 +47,7 @@ python scripts/generate_q1_figures.py
 
 While the current baseline configuration evaluates a controlled synthetic generative cohort (30 Monte Carlo replicates; 20,000 development patients and 10,000 test patients per replicate), each sensing modality is mapped to open-access clinical and physiological repositories proposed for future external calibration. These datasets were not used as direct patient-level validation of the reported synthetic results:
 
-| Simulated Data Stream | Candidate Public Dataset | Repository | Potential Future Use (Not Used for Current Patient-Level Validation) |
+| Simulated Data Stream | Candidate External Dataset / Resource | Repository | Potential Future Use (Not Used for Current Patient-Level Validation) |
 | :--- | :--- | :--- | :--- |
 | **12-Lead ECG ($y_t^{\text{ECG}}$)** | [PTB-XL](https://physionet.org/content/ptb-xl/) / [PTB Diagnostic ECG](https://physionet.org/content/ptbdb/) | PhysioNet | ECG morphology and diagnostic-label context; not OPM-MCG validation |
 | **Serial Troponin & Triage ($y_t^{\text{trop}}$)** | [MIMIC-IV](https://physionet.org/content/mimiciv/) / [MIMIC-IV-ED](https://physionet.org/content/mimic-iv-ed/) | PhysioNet | Candidate clinical endpoint and biomarker context; not used to estimate current synthetic parameters |
