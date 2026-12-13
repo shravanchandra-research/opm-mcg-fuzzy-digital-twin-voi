@@ -135,8 +135,11 @@ class TestBenchmarkIntegrity(unittest.TestCase):
                 "Random": {"netben": 9.0},
             })
         contrasts = [("VOI", "Risk"), ("VOI", "Random")]
-        result = m.paired_tests(runs, contrasts, metrics=("netben",))["netben"]
-        item = result["VOI minus Risk"]
+        paired = m.paired_tests(runs, contrasts, metrics=("netben",))
+        self.assertIn("netben", paired)
+        self.assertIn("VOI minus Risk", paired["netben"])
+        item = paired["netben"]["VOI minus Risk"]
+        self.assertIn("n_pairs", item, msg=repr(item))
         self.assertEqual(item["n_pairs"], 5)
         self.assertLess(item["ci95_low"], item["mean"])
         self.assertGreater(item["ci95_high"], item["mean"])
