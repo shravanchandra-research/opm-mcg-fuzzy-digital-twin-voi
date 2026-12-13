@@ -30,7 +30,7 @@ jobs:
         run: |
           python run_reproducible_benchmark.py --reps 1 --workers 1 --output results/revision_smoke.json
       - name: Generate manuscript tables from smoke outputs
-        run: python scripts/generate_manuscript_tables.py results/revision_smoke.json
+        run: python scripts/generate_manuscript_tables.py results/revision_smoke.json --output results/revision_smoke_tables.md
       - name: Upload smoke-test outputs
         uses: actions/upload-artifact@v4
         with:
@@ -38,5 +38,5 @@ jobs:
           path: |
             results/revision_smoke.json
             results/config.json
-            results/manuscript_tables.md
+            results/revision_smoke_tables.md
           if-no-files-found: error
