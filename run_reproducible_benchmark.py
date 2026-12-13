@@ -108,7 +108,16 @@ def main():
         "conditional_independence_assumption": "The simulator generates MCG results independently of wearable observations conditional on the latent outcome y",
         "allocation_vs_evaluation": "Policy-specific calibrated probabilities govern allocation; common reference posterior governs primary outcome classification",
     }
-    final = {"config": bm.BASE, "n_reps": args.reps, "allocation_protocol": allocation_protocol, "evaluation_protocol": evaluation_protocol}
+    queueing_protocol = {
+        "server": "single-server, non-preemptive",
+        "exam_duration": "20 minutes fixed or Gamma-distributed with mean 20 and standard deviation 6 minutes",
+        "hospital_arrivals_per_day": [96, 400],
+        "scanner_operating_hours_per_day": [12, 16, 24],
+        "daily_open_windows": {"12": "08:00-20:00", "16": "06:00-22:00", "24": "continuous"},
+        "queue_arrivals": "Only patients selected for MCG enter the scanner queue; hospital arrival load is not scanner arrival load",
+        "theoretical_capacity": "operating_hours * 60 / 20 examinations per day, before downtime and staffing constraints",
+    }
+    final = {"config": bm.BASE, "n_reps": args.reps, "allocation_protocol": allocation_protocol, "evaluation_protocol": evaluation_protocol, "queueing_protocol": queueing_protocol}
     contrasts = [
         ("Clairvoyant Oracle", "Oracle Bayes + VOI"),
         ("Oracle Bayes + VOI", "Fuzzy + VOI (Isotonic)"),
@@ -269,7 +278,7 @@ def main():
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
     import platform, scipy, sklearn
-    cfg_meta = {"benchmark_version": "2.1.0-revision", "n_reps": args.reps, "seeds": seeds, "base_config": bm.BASE, "allocation_protocol": allocation_protocol, "evaluation_protocol": evaluation_protocol, "cost_sweep_grid": [0.0005, 0.001, 0.002, 0.005, 0.010, 0.020, 0.050], "environment": {"python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__, "sklearn": sklearn.__version__}}
+    cfg_meta = {"benchmark_version": "2.1.0-revision", "n_reps": args.reps, "seeds": seeds, "base_config": bm.BASE, "allocation_protocol": allocation_protocol, "evaluation_protocol": evaluation_protocol, "queueing_protocol": queueing_protocol, "cost_sweep_grid": [0.0005, 0.001, 0.002, 0.005, 0.010, 0.020, 0.050], "environment": {"python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__, "sklearn": sklearn.__version__}}
     with open(os.path.join(out_dir if out_dir else ".", "config.json"), "w") as fc:
         json.dump(cfg_meta, fc, indent=2)
 
