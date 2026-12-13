@@ -10,7 +10,7 @@ def fmt(v, d=2):
         return '--' if math.isnan(v) else f'{v:.{d}f}'
     return str(v)
 
-DEC = {'recall': 3, 'missed': 3, 'netben': 2, 'netben_cost': 2, 'netben_disc': 2, 'ttd_med': 1, 'ttd_mean': 1, 'inv_rate': 3, 'raw_rate': 3, 'lambda': 4, 'brier': 4, 'ece': 4, 'auroc': 3, 'auprc': 3, 'wait_mean': 1, 'wait_p95': 1, 'renege': 3, 'util': 3, 'mean': 2, 'sd': 2, 'cohens_dz': 2, 'p_holm': 4, 'p_holm_ttest': 4, 'p_holm_wilcoxon': 4, 'ci95_low': 2, 'ci95_high': 2, 'n_pairs': 0}
+DEC = {'recall': 3, 'missed': 3, 'netben': 2, 'netben_cost': 2, 'netben_disc': 2, 'tti_med': 1, 'tti_mean': 1, 'ttd_med': 1, 'ttd_mean': 1, 'inv_rate': 3, 'raw_rate': 3, 'lambda': 4, 'brier': 4, 'ece': 4, 'auroc': 3, 'auprc': 3, 'wait_mean': 1, 'wait_p95': 1, 'renege': 3, 'util': 3, 'mean': 2, 'sd': 2, 'cohens_dz': 2, 'p_holm': 4, 'p_holm_ttest': 4, 'p_holm_wilcoxon': 4, 'ci95_low': 2, 'ci95_high': 2, 'n_pairs': 0}
 
 def md_table(title, rows_dict, cols=None):
     if not rows_dict:
