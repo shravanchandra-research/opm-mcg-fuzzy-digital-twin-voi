@@ -818,52 +818,89 @@ def summarise_list(vals):
             float(np.quantile(a, 0.025)), float(np.quantile(a, 0.975))]
 
 
+def holm_adjust(p_values):
+    """Holm-Bonferroni adjusted p-values, returned in original order."""
+    p = np.asarray(p_values, dtype=float)
+    if p.ndim != 1:
+        raise ValueError("p_values must be one-dimensional")
+    if p.size == 0:
+        return np.asarray([], dtype=float)
+    order = np.argsort(p)
+    adjusted = np.empty_like(p)
+    running_max = 0.0
+    m = len(p)
+    for rank, idx in enumerate(order):
+        value = min(1.0, float(p[idx]) * (m - rank))
+        running_max = max(running_max, value)
+        adjusted[idx] = running_max
+    return adjusted
+
+
 def paired_tests(runs, contrasts, metrics=("netben", "missed", "ttd_med")):
     raw = {}
     for metric in metrics:
-        pvals_t = []
-        keys = []
+        pvals_t, pvals_w, keys = [], [], []
         for a, b in contrasts:
             diffs = np.array([r[a][metric] - r[b][metric] for r in runs], dtype=float)
-            diffs = diffs[~np.isnan(diffs)]
-            if len(diffs) == 0:
-                k = a + ' minus ' + b
-                raw[(metric, k)] = dict(mean=float('nan'), sd=float('nan'), q025=float('nan'), q975=float('nan'), cohens_dz=float('nan'), p_ttest=1.0, p_wilcoxon=1.0)
-                pvals_t.append(1.0); keys.append(k); continue
+            diffs = diffs[np.isfinite(diffs)]
+            k = a + " minus " + b
+            n_pairs = int(len(diffs))
+            if n_pairs == 0:
+                raw[(metric, k)] = dict(
+                    n_pairs=0, mean=float("nan"), sd=float("nan"),
+                    replicate_q025=float("nan"), replicate_q975=float("nan"),
+                    ci95_low=float("nan"), ci95_high=float("nan"),
+                    cohens_dz=float("nan"), p_ttest=1.0, p_wilcoxon=1.0
+                )
+                pvals_t.append(1.0)
+                pvals_w.append(1.0)
+                keys.append(k)
+                continue
+
             mean_d = float(np.mean(diffs))
-            sd_d = float(np.std(diffs, ddof=1)) if len(diffs) > 1 else 0.0
-            dz = mean_d / sd_d if sd_d > 1e-12 else 0.0
-            if sd_d > 1e-12 and len(diffs) > 1:
-                _, pt = stats.ttest_1samp(diffs, 0.0)
+            sd_d = float(np.std(diffs, ddof=1)) if n_pairs > 1 else 0.0
+            dz = mean_d / sd_d if sd_d > 1e-12 else (0.0 if abs(mean_d) <= 1e-12 else float("inf"))
+            if n_pairs > 1:
+                se = sd_d / np.sqrt(n_pairs)
+                crit = float(stats.t.ppf(0.975, n_pairs - 1))
+                ci_low, ci_high = mean_d - crit * se, mean_d + crit * se
                 try:
-                    _, pw = stats.wilcoxon(diffs)
+                    _, pt = stats.ttest_1samp(diffs, 0.0)
+                    pt = float(pt) if np.isfinite(pt) else (0.0 if abs(mean_d) > 1e-12 else 1.0)
+                except Exception:
+                    pt = 1.0
+                try:
+                    _, pw = stats.wilcoxon(diffs, alternative="two-sided", zero_method="wilcox", method="auto")
+                    pw = float(pw) if np.isfinite(pw) else 1.0
                 except ValueError:
                     pw = 1.0
             else:
-                pt, pw = 1.0, 1.0
-            k = f"{a} minus {b}"
+                ci_low = ci_high = float("nan")
+                pt = pw = 1.0
+
             raw[(metric, k)] = dict(
+                n_pairs=n_pairs,
                 mean=mean_d,
                 sd=sd_d,
-                q025=float(np.quantile(diffs, 0.025)),
-                q975=float(np.quantile(diffs, 0.975)),
+                replicate_q025=float(np.quantile(diffs, 0.025)),
+                replicate_q975=float(np.quantile(diffs, 0.975)),
+                ci95_low=float(ci_low),
+                ci95_high=float(ci_high),
                 cohens_dz=float(dz),
                 p_ttest=float(pt),
                 p_wilcoxon=float(pw),
             )
             pvals_t.append(pt)
+            pvals_w.append(pw)
             keys.append(k)
 
-        order = np.argsort(pvals_t)
-        m = len(pvals_t)
-        adj = np.zeros(m)
-        running_max = 0.0
-        for rank, idx in enumerate(order):
-            val = min(1.0, pvals_t[idx] * (m - rank))
-            running_max = max(running_max, val)
-            adj[idx] = running_max
+        adj_t = holm_adjust(pvals_t)
+        adj_w = holm_adjust(pvals_w)
         for idx, k in enumerate(keys):
-            raw[(metric, k)]["p_holm"] = float(adj[idx])
+            raw[(metric, k)]["p_holm_ttest"] = float(adj_t[idx])
+            raw[(metric, k)]["p_holm_wilcoxon"] = float(adj_w[idx])
+            # Backward-compatible field used by existing manuscript table scripts.
+            raw[(metric, k)]["p_holm"] = float(adj_t[idx])
 
     out = {}
     for (metric, k), d in raw.items():
