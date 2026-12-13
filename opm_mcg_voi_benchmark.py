@@ -497,8 +497,13 @@ def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None, return_diagno
     stop_star = solve(hi)
     hit = stop_star[t_idx, bt]
     inv_raw = np.where(hit.any(1), hit.argmax(1), -1)
+    dev_eligible_rate = float(stop_star[t_idx, bd].any(1).mean())
+    test_eligible_rate = float((inv_raw >= 0).mean())
     diagnostics = {
         "dp_bins": int(B),
+        "dev_eligible_rate": dev_eligible_rate,
+        "test_eligible_rate": test_eligible_rate,
+        "development_budget_slack": float(max(0.0, s["budget"] - dev_eligible_rate)),
         "transition_fallback_rows": int(fallback_rows),
         "transition_rows_total": int((T - 1) * B),
         "transition_fallback_fraction": float(fallback_rows / max((T - 1) * B, 1)),
