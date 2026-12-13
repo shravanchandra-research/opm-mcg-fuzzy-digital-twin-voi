@@ -41,13 +41,13 @@ python scripts/generate_q1_figures.py
   - `results/stage3_q1_results.json`: Aggregated $N = 30$ Monte Carlo benchmark results across all 8 modules
   - `results/manuscript_tables.md`: Publication-ready Markdown tables synchronized with the manuscript
   - `results/figures/Fig1.png`–`Fig6.png`: 300-DPI publication figures
-  - `tests/test_benchmark_integrity.py`: Mathematical invariance and budget-conservation unit tests (`pytest`)
+  - `tests/test_benchmark_integrity.py`: Mathematical invariance and allocation/evaluation unit tests (`python -m unittest discover -s tests -v`)
 
 ## Public Reference Datasets for External Calibration
 
 While the current baseline configuration evaluates a controlled synthetic generative cohort (30 Monte Carlo replicates; 20,000 development patients and 10,000 test patients per replicate), each sensing modality is mapped to open-access clinical and physiological repositories proposed for future external calibration. These datasets were not used as direct patient-level validation of the reported synthetic results:
 
-| Digital Twin Modality | Public Benchmark Dataset | Repository | Calibration Role |
+| Simulated Data Stream | Candidate Public Dataset | Repository | Potential Future Use (Not Used for Current Patient-Level Validation) |
 | :--- | :--- | :--- | :--- |
 | **12-Lead ECG ($y_t^{\text{ECG}}$)** | [PTB-XL](https://physionet.org/content/ptb-xl/) / [PTB Diagnostic ECG](https://physionet.org/content/ptbdb/) | PhysioNet | Acute/subacute myocardial infarction & ST-T ischemia priors |
 | **Serial Troponin & Triage ($y_t^{\text{trop}}$)** | [MIMIC-IV](https://physionet.org/content/mimiciv/) / [MIMIC-IV-ED](https://physionet.org/content/mimic-iv-ed/) | PhysioNet | Emergency chest-pain arrival rates & longitudinal hs-cTn trajectories |
