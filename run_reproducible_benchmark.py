@@ -51,7 +51,7 @@ def _worker_cost_sweep(seed):
         res[ck] = {}
         for pname, pd_, pt_ in [("Oracle Bayes + VOI", dev["p_exact"], test["p_exact"]), ("Logistic + VOI", lr_d, lr_t), ("Fuzzy + VOI (Isotonic)", fz_iso_d, fz_iso_t)]:
             inv_b_raw, lam_b = bm.dp_voi_policy(pd_, pt_, sc, rule_in_only=False)
-            pri_b = bm.expected_voi(pt_, sc, rule_in_only=False) + 1e-9 * pt_
+            pri_b = bm.dp_patient_priority(pt_, sc, lam_b, rule_in_only=False)
             inv_b = bm.enforce_max_budget(inv_b_raw, pri_b, sc["budget"])
             ev_b = bm.evaluate_policy(test, inv_b, sc, rule_in_only=False, raw_rate=float((inv_b_raw >= 0).mean()))
             ev_b["lambda"] = lam_b
