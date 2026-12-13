@@ -1,0 +1,43 @@
+name: Full corrected 30-replicate benchmark
+
+on:
+  push:
+    branches:
+      - journal-revision-v1
+    paths:
+      - ".github/workflows/revision-full-benchmark.yml"
+
+jobs:
+  full-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out revision branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run corrected 30-replicate benchmark
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: |
+          python run_reproducible_benchmark.py --reps 30 --workers 2 --output results/stage3_q1_revision.json
+      - name: Generate revision manuscript tables
+        run: |
+          python scripts/generate_manuscript_tables.py results/stage3_q1_revision.json --output results/stage3_q1_revision_tables.md
+      - name: Upload corrected results
+        uses: actions/upload-artifact@v4
+        with:
+          name: corrected-30-replicate-results
+          path: |
+            results/stage3_q1_revision.json
+            results/config.json
+            results/stage3_q1_revision_tables.md
+          if-no-files-found: error
