@@ -13,17 +13,32 @@ class TestBenchmarkIntegrity(unittest.TestCase):
         res_mut=m.evaluate_policy(D_mut,inv,s,rule_in_only=False)
         self.assertAlmostEqual(res_orig["netben"],res_mut["netben"],places=10)
         self.assertAlmostEqual(res_orig["missed"],res_mut["missed"],places=10)
-    def test_deterministic_budget_conservation(self):
-        s=dict(m.BASE); n=100; budget=0.15; k=int(round(budget*n))
-        inv_over=np.full(n,-1,dtype=int); inv_over[:25]=np.arange(25)%s["T"]
-        pri=np.linspace(0.01,0.50,n)[:,None]*np.ones((1,s["T"]))
-        out1=m.enforce_exact_budget(inv_over,pri,budget,np.random.default_rng(1))
-        out2=m.enforce_exact_budget(inv_over,pri,budget,np.random.default_rng(999))
-        self.assertEqual(int((out1>=0).sum()),k)
-        np.testing.assert_array_equal(out1,out2)
-        inv_under=np.full(n,-1,dtype=int); inv_under[:5]=1
-        out_u=m.enforce_exact_budget(inv_under,pri,budget,np.random.default_rng(1))
-        self.assertEqual(int((out_u>=0).sum()),k)
+    def test_primary_max_budget_never_forces_ineligible_scans(self):
+        n, T, budget = 100, m.BASE["T"], 0.15
+        pri = np.tile(np.linspace(0.01, 0.50, T), (n, 1))
+        under = np.full(n, -1, dtype=int)
+        under[:5] = 1
+        out_under = m.enforce_max_budget(under, pri, budget)
+        self.assertEqual(int((out_under >= 0).sum()), 5)
+        np.testing.assert_array_equal(out_under >= 0, under >= 0)
+
+        over = np.full(n, -1, dtype=int)
+        over[:25] = np.arange(25) % T
+        out_over_1 = m.enforce_max_budget(over, pri, budget)
+        out_over_2 = m.enforce_max_budget(over, pri, budget)
+        self.assertEqual(int((out_over_1 >= 0).sum()), 15)
+        np.testing.assert_array_equal(out_over_1, out_over_2)
+        self.assertTrue(np.all((out_over_1 >= 0) <= (over >= 0)))
+
+    def test_exact_quota_is_secondary_and_may_fill_capacity(self):
+        n, T, budget = 100, m.BASE["T"], 0.15
+        pri = np.tile(np.linspace(0.01, 0.50, T), (n, 1))
+        under = np.full(n, -1, dtype=int)
+        under[:5] = 1
+        out = m.enforce_exact_quota_benchmark(under, pri, budget)
+        self.assertEqual(int((out >= 0).sum()), 15)
+        self.assertGreater(int(((out >= 0) & (under < 0)).sum()), 0)
+
     def test_markov_burst_and_ar1_dynamics(self):
         s=dict(m.BASE); rng=np.random.default_rng(7)
         D=m.simulate_cohort(2000,s,rng,compute_bayes=True)
