@@ -236,7 +236,7 @@ def main():
             }
             for load in ["96", "400"]
         }
-        for pol_label in ["Fuzzy + VOI (Isotonic)", "Logistic + VOI", "Fuzzy rules"]
+        for pol_label in ["Oracle Bayes + VOI", "Logistic + VOI", "Fuzzy + VOI (Isotonic)"]
     }
 
     del main_out
