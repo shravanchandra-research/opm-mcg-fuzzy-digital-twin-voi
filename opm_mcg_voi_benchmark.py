@@ -921,7 +921,35 @@ def paired_tests(runs, contrasts, metrics=("netben", "netben_cost", "netben_disc
 # ==============================================================================
 # 8. QUEUEING EXPERIMENT (ACTUAL VOI POLICIES + STOCHASTIC EXAM DURATION)
 # ==============================================================================
-def simulate_queue(inv, beliefs, y, s, rng, load_per_day=96, exam_mode="fixed"):
+def _next_scanner_open_time(time_min, operating_hours):
+    """Return the next time the scanner is open (minutes from simulation start)."""
+    if operating_hours == 24:
+        return float(time_min)
+    if operating_hours == 12:
+        open_minute = 8 * 60
+    elif operating_hours == 16:
+        open_minute = 6 * 60
+    else:
+        raise ValueError("operating_hours must be one of 12, 16, or 24")
+    day = int(np.floor(time_min / 1440.0))
+    day_start = day * 1440.0
+    open_time = day_start + open_minute
+    close_time = open_time + operating_hours * 60.0
+    if time_min < open_time:
+        return open_time
+    if time_min >= close_time:
+        return open_time + 1440.0
+    return float(time_min)
+
+
+def simulate_queue(inv, beliefs, y, s, rng, load_per_day=96, exam_mode="fixed", operating_hours=24):
+    """Single-server, non-preemptive queue with a daily scanner operating window.
+
+    Waiting patients are selected by FIFO or VOI priority only when the scanner
+    becomes available. An examination already in progress is never interrupted.
+    """
+    if operating_hours not in (12, 16, 24):
+        raise ValueError("operating_hours must be one of 12, 16, or 24")
     n = len(inv)
     arrive = np.cumsum(rng.exponential(1440.0 / load_per_day, n))
     sel = np.flatnonzero(inv >= 0)
@@ -933,10 +961,12 @@ def simulate_queue(inv, beliefs, y, s, rng, load_per_day=96, exam_mode="fixed"):
 
     if exam_mode == "fixed":
         durations = np.full(len(sel), 20.0)
-    else:
+    elif exam_mode == "stochastic":
         shape = (20.0 / 6.0) ** 2
         scale = 20.0 / shape
         durations = rng.gamma(shape, scale, len(sel))
+    else:
+        raise ValueError("exam_mode must be 'fixed' or 'stochastic'")
 
     out = {}
     for mode in ["FIFO", "VOI-Priority"]:
@@ -946,9 +976,12 @@ def simulate_queue(inv, beliefs, y, s, rng, load_per_day=96, exam_mode="fixed"):
         while i < len(sel) or queue:
             if not queue:
                 now = max(now, ready[order[i]])
+            now = _next_scanner_open_time(now, operating_hours)
             while i < len(sel) and ready[order[i]] <= now:
                 queue.append(order[i])
                 i += 1
+            if not queue:
+                continue
             j = queue.pop(0) if mode == "FIFO" else queue.pop(int(np.argmax(pri[queue])))
             wait[j] = now - ready[j]
             now += durations[j]
@@ -958,5 +991,7 @@ def simulate_queue(inv, beliefs, y, s, rng, load_per_day=96, exam_mode="fixed"):
             p90_hr=float(np.quantile(wait[hr], 0.90)) if hr.any() else 0.0,
             median_all=float(np.median(wait)),
             p90_all=float(np.quantile(wait, 0.90)),
+            operating_hours=float(operating_hours),
+            load_per_day=float(load_per_day),
         )
     return out
