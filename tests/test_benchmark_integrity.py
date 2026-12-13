@@ -93,6 +93,30 @@ class TestBenchmarkIntegrity(unittest.TestCase):
         self.assertAlmostEqual(means[0, 1], means[0, 0])
         self.assertTrue(np.all(np.isfinite(means)))
 
+    def test_dp_policy_respects_capacity_and_cache(self):
+        s = dict(m.BASE, dp_bins=5, budget=0.20)
+        rng = np.random.default_rng(2026)
+        p_dev = rng.uniform(0.01, 0.99, size=(60, s["T"]))
+        p_test = rng.uniform(0.01, 0.99, size=(40, s["T"]))
+        inv_raw, lam, diag = m.dp_voi_policy(
+            p_dev, p_test, s, return_diagnostics=True
+        )
+        self.assertEqual(inv_raw.shape, (40,))
+        self.assertTrue(np.all((inv_raw >= -1) & (inv_raw < s["T"])))
+        self.assertTrue(np.isfinite(lam))
+        self.assertEqual(diag["transition_rows_total"], (s["T"] - 1) * diag["dp_bins"])
+        self.assertGreaterEqual(diag["transition_fallback_fraction"], 0.0)
+
+        # A repeated call with the same arrays should hit a valid weak-reference cache entry.
+        inv_cached, lam_cached = m.dp_voi_policy(p_dev, p_test, s)
+        np.testing.assert_array_equal(inv_cached, inv_raw)
+        self.assertAlmostEqual(lam_cached, lam, places=12)
+
+        priority = m.dp_patient_priority(p_test, s, lam)
+        selected = m.enforce_max_budget(inv_raw, priority, s["budget"])
+        self.assertLessEqual(int((selected >= 0).sum()), int(np.floor(s["budget"] * 40)))
+        self.assertTrue(np.all((selected >= 0) <= (inv_raw >= 0)))
+
     def test_markov_burst_and_ar1_dynamics(self):
         s=dict(m.BASE); rng=np.random.default_rng(7)
         D=m.simulate_cohort(2000,s,rng,compute_bayes=True)
