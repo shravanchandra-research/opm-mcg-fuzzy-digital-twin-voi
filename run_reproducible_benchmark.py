@@ -107,6 +107,7 @@ def main():
         "mcg_update": "Apply the MCG likelihood once to the final wearable posterior for scanned patients only",
         "conditional_independence_assumption": "The simulator generates MCG results independently of wearable observations conditional on the latent outcome y",
         "allocation_vs_evaluation": "Policy-specific calibrated probabilities govern allocation; common reference posterior governs primary outcome classification",
+        "oracle_bayes_interpretation": "Oracle Bayes + VOI uses the exact generative reference posterior as its probability input; the discretized finite-horizon policy is not guaranteed to be a global upper bound. The Clairvoyant Oracle is the true-outcome upper-bound comparator",
     }
     queueing_protocol = {
         "server": "single-server, non-preemptive",
