@@ -431,7 +431,16 @@ def estimate_bin_means(bin_states, values, n_bins):
 
 
 def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None, return_diagnostics=False):
-    """Finite-horizon VOI optimal stopping with explicit test cost c_test & Lagrangian shadow price lambda."""
+    """Finite-horizon incremental-VOI stopping policy.
+
+    Development probabilities define common pooled quantile-bin boundaries.
+    The Bellman value is the best discounted incremental test utility:
+      g_t(b;lambda) = discount_t * mean_VOI_t(b) - c_test - lambda
+      V_T(b) = max(0, g_T(b))
+      V_t(b) = max(0, g_t(b), sum_b' P_t(b'|b) V_{t+1}(b')).
+    The nearest occupied bin supplies estimates for empty bin/time cells.
+    The Lagrange multiplier is calibrated on development-cohort eligibility.
+    """
     T = pdev.shape[1]
     K = s["dp_bins"] if n_bins is None else n_bins
     ckey = (id(pdev), id(ptest), K)
