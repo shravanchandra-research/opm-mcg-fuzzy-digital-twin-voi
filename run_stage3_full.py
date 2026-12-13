@@ -34,7 +34,7 @@ def _worker_main_and_derived(seed):
                 inv_raw, lam = bm.dp_voi_policy(pd_, pt_, s, rule_in_only=False, n_bins=K)
                 raw_r = float((inv_raw >= 0).mean())
                 pri = bm.expected_voi(pt_, s, rule_in_only=False) + 1e-9 * pt_
-                inv = bm.enforce_exact_budget(inv_raw, pri, s["budget"], rng)
+                inv = bm.enforce_max_budget(inv_raw, pri, s["budget"], rng)
             ev = bm.evaluate_policy(test, inv, s, rule_in_only=False, raw_rate=raw_r)
             agree = float(((inv >= 0) == (ref_inv >= 0)).mean())
             both = (inv >= 0) & (ref_inv >= 0)
@@ -63,7 +63,7 @@ def _worker_main_and_derived(seed):
         ob_t = bm.compute_exact_bayes(test, s, active_channels=chs, use_pretest=use_z0)
         inv_raw, _ = bm.dp_voi_policy(ob_d, ob_t, s, rule_in_only=False)
         pri = bm.expected_voi(ob_t, s, rule_in_only=False) + 1e-9 * ob_t
-        inv_ob = bm.enforce_exact_budget(inv_raw, pri, s["budget"], rng)
+        inv_ob = bm.enforce_max_budget(inv_raw, pri, s["budget"], rng)
         ablations["Oracle Bayes + VOI"][label] = bm.evaluate_policy(test, inv_ob, s, raw_rate=float((inv_raw >= 0).mean()), beliefs=ob_t)
 
         fd_a, _ = bm.fuzzy_trajectory(dev, s["w_isf"], crisp=False, use_pretest=use_z0, active_channels=chs)
@@ -71,7 +71,7 @@ def _worker_main_and_derived(seed):
         iso_d, iso_t = bm.calibrate_scores(fd_a, dev["y"], ft_a, method="isotonic")
         inv_raw_f, _ = bm.dp_voi_policy(iso_d, iso_t, s, rule_in_only=False)
         pri_f = bm.expected_voi(iso_t, s, rule_in_only=False) + 1e-9 * iso_t
-        inv_fz = bm.enforce_exact_budget(inv_raw_f, pri_f, s["budget"], rng)
+        inv_fz = bm.enforce_max_budget(inv_raw_f, pri_f, s["budget"], rng)
         ablations["Fuzzy + VOI (Isotonic)"][label] = bm.evaluate_policy(test, inv_fz, s, raw_rate=float((inv_raw_f >= 0).mean()), beliefs=ob_t)
 
     # --- Module 4: 2D OPM-MCG Diagnostic Performance & Likelihood-Ratio Grid ---
@@ -98,7 +98,7 @@ def _worker_main_and_derived(seed):
         ]:
             inv_raw, _ = bm.dp_voi_policy(pd_, pt_, s_op, rule_in_only=False)
             pri = bm.expected_voi(pt_, s_op, rule_in_only=False) + 1e-9 * pt_
-            inv = bm.enforce_exact_budget(inv_raw, pri, s_op["budget"], rng)
+            inv = bm.enforce_max_budget(inv_raw, pri, s_op["budget"], rng)
             se_sp_grid[key][pname] = bm.evaluate_policy(test_op, inv, s_op, raw_rate=float((inv_raw >= 0).mean()))
 
         rand_inv = np.full(s["n_test"], -1, dtype=int)
@@ -126,7 +126,7 @@ def _worker_main_and_derived(seed):
         ]:
             inv_raw, _ = bm.dp_voi_policy(pd_, pt_, sb, rule_in_only=False)
             pri = bm.expected_voi(pt_, sb, rule_in_only=False) + 1e-9 * pt_
-            inv = bm.enforce_exact_budget(inv_raw, pri, b_val, rng)
+            inv = bm.enforce_max_budget(inv_raw, pri, b_val, rng)
             bres[pname] = bm.evaluate_policy(test, inv, sb, raw_rate=float((inv_raw >= 0).mean()))
         for pname, (sd, st) in [
             ("Fuzzy rules", (bm.fuzzy_trajectory(dev, s["w_isf"], crisp=False)[0] + 1e-6 * dev["z0"][:, None],
@@ -135,7 +135,7 @@ def _worker_main_and_derived(seed):
                              bm.fuzzy_trajectory(test, s["w_isf"], crisp=True)[0] + 1e-6 * test["z0"][:, None])),
         ]:
             inv_raw = bm.sequential_threshold_policy(sd, st, b_val)
-            inv = bm.enforce_exact_budget(inv_raw, st, b_val, rng)
+            inv = bm.enforce_max_budget(inv_raw, st, b_val, rng)
             bres[pname] = bm.evaluate_policy(test, inv, sb, raw_rate=float((inv_raw >= 0).mean()))
         rand_inv = np.full(s["n_test"], -1, dtype=int)
         rand_inv[rng.choice(s["n_test"], int(round(b_val * s["n_test"])), replace=False)] = 0
@@ -193,14 +193,14 @@ def _worker_prevalence(args):
     ]:
         inv_raw, _ = bm.dp_voi_policy(pd_, pt_, s, rule_in_only=False)
         pri = bm.expected_voi(pt_, s, rule_in_only=False) + 1e-9 * pt_
-        inv = bm.enforce_exact_budget(inv_raw, pri, b, rng)
+        inv = bm.enforce_max_budget(inv_raw, pri, b, rng)
         out[pname] = bm.evaluate_policy(test, inv, s, raw_rate=float((inv_raw >= 0).mean()))
     for pname, sd, st in [
         ("Fuzzy rules", fz_d + 1e-6 * dev["z0"][:, None], fz_t + 1e-6 * test["z0"][:, None]),
         ("Crisp rules", cr_d + 1e-6 * dev["z0"][:, None], cr_t + 1e-6 * test["z0"][:, None]),
     ]:
         inv_raw = bm.sequential_threshold_policy(sd, st, b)
-        inv = bm.enforce_exact_budget(inv_raw, st, b, rng)
+        inv = bm.enforce_max_budget(inv_raw, st, b, rng)
         out[pname] = bm.evaluate_policy(test, inv, s, raw_rate=float((inv_raw >= 0).mean()))
     rand_inv = np.full(s["n_test"], -1, dtype=int)
     rand_inv[rng.choice(s["n_test"], int(round(b * s["n_test"])), replace=False)] = 0
@@ -221,7 +221,7 @@ def _worker_isf_grid(args):
 
     inv_ob_raw, _ = bm.dp_voi_policy(dev["p_exact"], test["p_exact"], s, rule_in_only=False)
     pri_ob = bm.expected_voi(test["p_exact"], s, rule_in_only=False) + 1e-9 * test["p_exact"]
-    inv_ob = bm.enforce_exact_budget(inv_ob_raw, pri_ob, s["budget"], rng)
+    inv_ob = bm.enforce_max_budget(inv_ob_raw, pri_ob, s["budget"], rng)
     res_ob = bm.evaluate_policy(test, inv_ob, s, raw_rate=float((inv_ob_raw >= 0).mean()))
 
     w_grid = [0.0, 0.2, 0.5, 0.8, 1.0]
@@ -234,7 +234,7 @@ def _worker_isf_grid(args):
         iso_d, iso_t = bm.calibrate_scores(fd, dev["y"], ft, method="isotonic")
         inv_raw, _ = bm.dp_voi_policy(iso_d, iso_t, s, rule_in_only=False)
         pri = bm.expected_voi(iso_t, s, rule_in_only=False) + 1e-9 * iso_t
-        inv = bm.enforce_exact_budget(inv_raw, pri, s["budget"], rng)
+        inv = bm.enforce_max_budget(inv_raw, pri, s["budget"], rng)
         ev = bm.evaluate_policy(test, inv, s, raw_rate=float((inv_raw >= 0).mean()))
         if w_val == 0.0:
             inv_w0 = inv >= 0
@@ -246,7 +246,7 @@ def _worker_isf_grid(args):
 
         inv_dev_raw, _ = bm.dp_voi_policy(iso_d, iso_d, s, rule_in_only=False)
         pri_d = bm.expected_voi(iso_d, s, rule_in_only=False) + 1e-9 * iso_d
-        inv_dev = bm.enforce_exact_budget(inv_dev_raw, pri_d, s["budget"], rng)
+        inv_dev = bm.enforce_max_budget(inv_dev_raw, pri_d, s["budget"], rng)
         dev_nb[w_val] = bm.evaluate_policy(dev, inv_dev, s)["netben"]
 
     best_w = max(w_grid, key=lambda wv: dev_nb[wv])
