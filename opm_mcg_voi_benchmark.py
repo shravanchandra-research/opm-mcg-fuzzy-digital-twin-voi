@@ -441,7 +441,7 @@ def dp_patient_priority(p_test, s, lam, rule_in_only=False):
     return discount[None, :] * voi - s["c_test"] - float(lam) + 1e-12 * p_test
 
 
-def enforce_max_budget(inv, priority_score, budget):
+def enforce_max_budget(inv, priority_score, budget, rng=None):
     """
     Primary operational allocation: retain only DP/policy-eligible patients
     and never exceed floor(budget * n). Ineligible patients are never added.
