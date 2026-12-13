@@ -992,6 +992,11 @@ def simulate_queue(inv, beliefs, y, s, rng, load_per_day=96, exam_mode="fixed", 
             median_all=float(np.median(wait)),
             p90_all=float(np.quantile(wait, 0.90)),
             operating_hours=float(operating_hours),
-            load_per_day=float(load_per_day),
+            hospital_arrivals_per_day=float(load_per_day),
+            scanner_arrivals_per_day=float(load_per_day * len(sel) / max(n, 1)),
+            theoretical_capacity_per_day=float(operating_hours * 60.0 / 20.0),
+            offered_load_utilization=float(
+                (load_per_day * len(sel) / max(n, 1)) / (operating_hours * 60.0 / 20.0)
+            ),
         )
     return out
