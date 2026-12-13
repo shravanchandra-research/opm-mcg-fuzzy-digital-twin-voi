@@ -431,6 +431,16 @@ def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None):
     return inv_raw, float(hi)
 
 
+def dp_patient_priority(p_test, s, lam, rule_in_only=False):
+    """
+    Patient-level Lagrangian surplus used only to rank patients who already
+    satisfy the DP stopping rule. This does not create eligibility.
+    """
+    voi = expected_voi(p_test, s, rule_in_only=rule_in_only)
+    discount = np.exp(-(np.arange(p_test.shape[1]) + 1) * s["dt"] / s["tau_c"])
+    return discount[None, :] * voi - s["c_test"] - float(lam) + 1e-12 * p_test
+
+
 def enforce_max_budget(inv, priority_score, budget):
     """
     Primary operational allocation: retain only DP/policy-eligible patients
@@ -650,9 +660,7 @@ def run_replicate(seed, s, want_nn=True, want_platt=True):
             inv_raw, lam = dp_voi_policy(pd_, pt_, s, rule_in_only=ri)
             raw_r = float((inv_raw >= 0).mean())
             voi_patient = expected_voi(pt_, s, rule_in_only=ri)
-            disc_patient = np.exp(-(np.arange(pt_.shape[1]) + 1) * s["dt"] / s["tau_c"])
-            pri = disc_patient[None, :] * voi_patient - s["c_test"] - lam
-            pri = pri + 1e-12 * pt_
+            pri = dp_patient_priority(pt_, s, lam, rule_in_only=ri)
             inv = enforce_max_budget(inv_raw, pri, b)
             invs_m[pname] = inv
             lambdas[pname] = lam
