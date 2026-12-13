@@ -667,7 +667,9 @@ def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None, beliefs=None):
     hp = bool((y == 1).any())
     eligible_r = float(inv_r if raw_rate is None else raw_rate)
     budget_r = float(s.get('budget', 1.0))
-    return dict(recall=float(got[y == 1].mean()) if hp else 0.0, missed=float((~act)[y == 1].mean()) if hp else 0.0, netben=float(nb_g), netben_cost=float(nb_c), netben_disc=float(nb_d), ttd_med=float(np.median((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), ttd_mean=float(np.mean((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), inv_rate=inv_r, raw_rate=eligible_r, eligible_rate=eligible_r, unused_capacity_rate=max(0.0, budget_r - inv_r), budget_utilization=(inv_r / budget_r if budget_r > 0 else 0.0), forced_scan_rate=max(0.0, inv_r - eligible_r))
+    tti_med = float(np.median((inv[got] + 1) * s['dt'])) if got.any() else float('nan')
+    tti_mean = float(np.mean((inv[got] + 1) * s['dt'])) if got.any() else float('nan')
+    return dict(recall=float(got[y == 1].mean()) if hp else 0.0, missed=float((~act)[y == 1].mean()) if hp else 0.0, netben=float(nb_g), netben_cost=float(nb_c), netben_disc=float(nb_d), tti_med=tti_med, tti_mean=tti_mean, ttd_med=tti_med, ttd_mean=tti_mean, inv_rate=inv_r, raw_rate=eligible_r, eligible_rate=eligible_r, unused_capacity_rate=max(0.0, budget_r - inv_r), budget_utilization=(inv_r / budget_r if budget_r > 0 else 0.0), forced_scan_rate=max(0.0, inv_r - eligible_r))
 
 
 
@@ -788,9 +790,9 @@ def run_replicate(seed, s, want_nn=True, want_platt=True):
             lambdas=lambdas,
             dp_transition_diagnostics=dp_diagnostics,
             trace_fuzzy_voi=float((dom_vals >= 0.5).mean()) if len(dom_vals) > 0 else 0.0,
-            pooled_ttd_fuzzy_voi=((invs_m["Fuzzy + VOI (Isotonic)"][got_fz_voi] + 1) * s["dt"]).tolist(),
-            pooled_ttd_lr_voi=((invs_m["Logistic + VOI"][invs_m["Logistic + VOI"] >= 0] + 1) * s["dt"]).tolist(),
-            pooled_ttd_oracle_voi=((invs_m["Oracle Bayes + VOI"][invs_m["Oracle Bayes + VOI"] >= 0] + 1) * s["dt"]).tolist(),
+            pooled_tti_fuzzy_voi=((invs_m["Fuzzy + VOI (Isotonic)"][got_fz_voi] + 1) * s["dt"]).tolist(),
+            pooled_tti_lr_voi=((invs_m["Logistic + VOI"][invs_m["Logistic + VOI"] >= 0] + 1) * s["dt"]).tolist(),
+            pooled_tti_oracle_voi=((invs_m["Oracle Bayes + VOI"][invs_m["Oracle Bayes + VOI"] >= 0] + 1) * s["dt"]).tolist(),
         )
         out_modes[mode_name] = res
         saved_invs[mode_name] = invs_m
@@ -836,7 +838,7 @@ def holm_adjust(p_values):
     return adjusted
 
 
-def paired_tests(runs, contrasts, metrics=("netben", "netben_cost", "netben_disc", "missed", "ttd_med")):
+def paired_tests(runs, contrasts, metrics=("netben", "netben_cost", "netben_disc", "missed", "tti_med")):
     raw = {}
     for metric in metrics:
         pvals_t, pvals_w, keys = [], [], []
