@@ -1,0 +1,40 @@
+name: Revision end-to-end smoke benchmark
+
+on:
+  push:
+    branches:
+      - journal-revision-v1
+    paths:
+      - "opm_mcg_voi_benchmark.py"
+      - "run_stage3_full.py"
+      - "run_reproducible_benchmark.py"
+      - "scripts/generate_manuscript_tables.py"
+      - ".github/workflows/revision-smoke.yml"
+
+jobs:
+  smoke-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Run one-replicate end-to-end smoke benchmark
+        run: |
+          python run_reproducible_benchmark.py --reps 1 --workers 1 --output results/revision_smoke.json
+      - name: Upload smoke-test outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: revision-smoke-results
+          path: |
+            results/revision_smoke.json
+            results/config.json
+            results/manuscript_tables.md
+          if-no-files-found: error
