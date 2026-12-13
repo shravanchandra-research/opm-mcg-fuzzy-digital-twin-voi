@@ -29,6 +29,8 @@ jobs:
       - name: Run one-replicate end-to-end smoke benchmark
         run: |
           python run_reproducible_benchmark.py --reps 1 --workers 1 --output results/revision_smoke.json
+      - name: Generate manuscript tables from smoke outputs
+        run: python scripts/generate_manuscript_tables.py results/revision_smoke.json
       - name: Upload smoke-test outputs
         uses: actions/upload-artifact@v4
         with:
