@@ -143,6 +143,18 @@ def main():
                     for r in runs_m
                 ]) for p in runs_m[0]["_meta"]["dp_transition_diagnostics"]
             },
+            dp_mean_fallback_fraction={
+                p: bm.summarise_list([
+                    r["_meta"]["dp_transition_diagnostics"][p]["mean_fallback_fraction"]
+                    for r in runs_m
+                ]) for p in runs_m[0]["_meta"]["dp_transition_diagnostics"]
+            },
+            dp_mean_fallback_bins={
+                p: bm.summarise_list([
+                    r["_meta"]["dp_transition_diagnostics"][p]["mean_fallback_bins"]
+                    for r in runs_m
+                ]) for p in runs_m[0]["_meta"]["dp_transition_diagnostics"]
+            },
             pooled_ttd_fuzzy_voi=[float(np.median(pooled_fz)), float(np.quantile(pooled_fz, 0.25)), float(np.quantile(pooled_fz, 0.75)), float(np.mean(pooled_fz))],
             pooled_ttd_lr_voi=[float(np.median(pooled_lr)), float(np.quantile(pooled_lr, 0.25)), float(np.quantile(pooled_lr, 0.75)), float(np.mean(pooled_lr))],
             pooled_ttd_oracle_voi=[float(np.median(pooled_ob)), float(np.quantile(pooled_ob, 0.25)), float(np.quantile(pooled_ob, 0.75)), float(np.mean(pooled_ob))],
