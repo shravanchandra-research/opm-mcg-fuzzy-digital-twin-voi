@@ -1,5 +1,5 @@
 """
-Q1-Grade Reproducible Benchmark Suite:
+Reproducible In-Silico Benchmark Suite:
 Time-Constrained Fuzzy Digital Twin & VOI Optimal Stopping for Selective OPM-MCG Invocation.
 
 Stage 2-3 Scientific Reconstruction:
@@ -12,12 +12,13 @@ Stage 2-3 Scientific Reconstruction:
   4. Budget-matched Oracle Bayes + VOI and Clairvoyant Outcome Oracle benchmarks.
   5. Full paired statistical testing (paired t, Wilcoxon, Holm-Bonferroni, Cohen's d_z),
      DP bin convergence (K=10,20,40,80), physiological channel ablations, 2D (Se,Sp) LR grid,
-     empirical DEV-calibrated ISF evidence reliability weight w_ISF, and stochastic-exam
+     development-cohort-tuned synthetic ISF evidence reliability weight w_ISF, and stochastic-exam
      single-scanner queueing on actual VOI stopping policies.
 """
 
 import json
 import time
+import weakref
 import numpy as np
 from scipy import stats
 from sklearn.linear_model import LogisticRegression
@@ -229,6 +230,11 @@ def extract_features(D, k, include_trop=True):
 # ==============================================================================
 # 3. ZERO-ORDER TAKAGI-SUGENO FUZZY DIGITAL TWIN
 # ==============================================================================
+def soft_discordance(a, b):
+    """Continuous soft-discordance activation; not a canonical fuzzy XOR."""
+    return np.maximum(a, b) * (1.0 - a * b)
+
+
 def _up(x, a, b):
     return np.clip((x - a) / (b - a), 0.0, 1.0)
 
@@ -262,7 +268,7 @@ def fuzzy_infer(D, k, w_isf, crisp=False, use_pretest=True, active_channels=(0, 
         disc * clean,
         disc * (1.0 - clean),
         spo * bp,
-        np.maximum(spo, bp) * (1.0 - spo * bp),
+        soft_discordance(spo, bp),
         w_isf * rise * (1.0 - steep),
         w_isf * steep,
         hi * disc,
@@ -373,32 +379,95 @@ def sequential_threshold_policy(dev_score, test_score, budget, kappa=0.3):
 
 _DP_DISC_CACHE = {}
 
-def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None):
-    """Finite-horizon VOI optimal stopping with explicit test cost c_test & Lagrangian shadow price lambda."""
+
+def estimate_markov_transitions(bin_states, n_bins):
+    """Estimate time-indexed transitions and repair unobserved source bins.
+
+    A source bin with no development observations at a particular time has no
+    empirical outgoing transition. Its row is assigned the transition row of
+    the nearest occupied source bin at that time, rather than left as all zeros.
+    """
+    bin_states = np.asarray(bin_states, dtype=int)
+    if bin_states.ndim != 2:
+        raise ValueError("bin_states must have shape (n_patients, n_epochs)")
+    n, T = bin_states.shape
+    P = np.zeros((T - 1, n_bins, n_bins), dtype=float)
+    fallback_rows = 0
+    for t in range(T - 1):
+        counts = np.bincount(
+            bin_states[:, t] * n_bins + bin_states[:, t + 1],
+            minlength=n_bins * n_bins
+        ).reshape(n_bins, n_bins).astype(float)
+        row_totals = counts.sum(axis=1)
+        occupied = np.flatnonzero(row_totals > 0)
+        if occupied.size == 0:
+            raise ValueError(f"No observed source states at epoch {t}")
+        for b in range(n_bins):
+            if row_totals[b] > 0:
+                P[t, b] = counts[b] / row_totals[b]
+            else:
+                nearest = occupied[np.argmin(np.abs(occupied - b))]
+                P[t, b] = counts[nearest] / row_totals[nearest]
+                fallback_rows += 1
+    return P, fallback_rows
+
+
+def estimate_bin_means(bin_states, values, n_bins):
+    """Estimate mean VOI by epoch/bin with nearest-occupied-bin fallback."""
+    bin_states = np.asarray(bin_states, dtype=int)
+    values = np.asarray(values, dtype=float)
+    if bin_states.shape != values.shape or bin_states.ndim != 2:
+        raise ValueError("bin_states and values must share shape (n_patients, n_epochs)")
+    n, T = bin_states.shape
+    means = np.zeros((T, n_bins), dtype=float)
+    fallback_bins = 0
+    for t in range(T):
+        counts = np.bincount(bin_states[:, t], minlength=n_bins).astype(float)
+        sums = np.bincount(bin_states[:, t], weights=values[:, t], minlength=n_bins)
+        occupied = np.flatnonzero(counts > 0)
+        if occupied.size == 0:
+            raise ValueError(f"No observed belief bins at epoch {t}")
+        means[t, occupied] = sums[occupied] / counts[occupied]
+        for b in np.flatnonzero(counts == 0):
+            nearest = occupied[np.argmin(np.abs(occupied - b))]
+            means[t, b] = means[t, nearest]
+            fallback_bins += 1
+    return means, fallback_bins
+
+
+def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None, return_diagnostics=False):
+    """Finite-horizon incremental-VOI stopping policy.
+
+    Development probabilities define common pooled quantile-bin boundaries.
+    The Bellman value is the best discounted incremental test utility:
+      g_t(b;lambda) = discount_t * mean_VOI_t(b) - c_test - lambda
+      V_T(b) = max(0, g_T(b))
+      V_t(b) = max(0, g_t(b), sum_b' P_t(b'|b) V_{t+1}(b')).
+    The nearest occupied bin supplies estimates for empty bin/time cells.
+    The Lagrange multiplier is calibrated on development-cohort eligibility.
+    """
     T = pdev.shape[1]
     K = s["dp_bins"] if n_bins is None else n_bins
     ckey = (id(pdev), id(ptest), K)
-    if ckey in _DP_DISC_CACHE:
-        B, bd, bt, P = _DP_DISC_CACHE[ckey]
+    entry = _DP_DISC_CACHE.get(ckey)
+    if entry is not None and entry[0]() is pdev and entry[1]() is ptest:
+        B, bd, bt, P, fallback_rows = entry[2:]
     else:
         edges = np.unique(np.quantile(pdev.ravel(), np.linspace(0.0, 1.0, K + 1)[1:-1]))
         B = len(edges) + 1
         bd, bt = np.digitize(pdev, edges), np.digitize(ptest, edges)
-        P = np.zeros((T - 1, B, B))
-        for t in range(T - 1):
-            counts = np.bincount(bd[:, t] * B + bd[:, t + 1], minlength=B * B).reshape(B, B).astype(float)
-            P[t] = counts / np.maximum(counts.sum(1, keepdims=True), 1.0)
+        P, fallback_rows = estimate_markov_transitions(bd, B)
+        stale = [key for key, value in _DP_DISC_CACHE.items()
+                 if value[0]() is None or value[1]() is None]
+        for key in stale:
+            _DP_DISC_CACHE.pop(key, None)
         if len(_DP_DISC_CACHE) > 24:
             _DP_DISC_CACHE.clear()
-        _DP_DISC_CACHE[ckey] = (B, bd, bt, P)
-
+        _DP_DISC_CACHE[ckey] = (weakref.ref(pdev), weakref.ref(ptest),
+                                B, bd, bt, P, fallback_rows)
     disc = np.exp(-(np.arange(T) + 1) * s["dt"] / s["tau_c"])
     v = expected_voi(pdev, s, rule_in_only=rule_in_only)
-    mv = np.zeros((T, B))
-    for t in range(T):
-        cnt = np.bincount(bd[:, t], minlength=B)
-        s_v = np.bincount(bd[:, t], weights=v[:, t], minlength=B)
-        mv[t] = np.where(cnt > 0, s_v / np.maximum(cnt, 1), 0.0)
+    mv, mean_fallback_bins = estimate_bin_means(bd, v, B)
 
     c_test = s["c_test"]
     t_idx = np.arange(T)[None, :]
@@ -428,15 +497,84 @@ def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None):
     stop_star = solve(hi)
     hit = stop_star[t_idx, bt]
     inv_raw = np.where(hit.any(1), hit.argmax(1), -1)
+    dev_eligible_rate = float(stop_star[t_idx, bd].any(1).mean())
+    test_eligible_rate = float((inv_raw >= 0).mean())
+    diagnostics = {
+        "dp_bins": int(B),
+        "dev_eligible_rate": dev_eligible_rate,
+        "test_eligible_rate": test_eligible_rate,
+        "development_budget_slack": float(max(0.0, s["budget"] - dev_eligible_rate)),
+        "transition_fallback_rows": int(fallback_rows),
+        "transition_rows_total": int((T - 1) * B),
+        "transition_fallback_fraction": float(fallback_rows / max((T - 1) * B, 1)),
+        "mean_fallback_bins": int(mean_fallback_bins),
+        "mean_bins_total": int(T * B),
+        "mean_fallback_fraction": float(mean_fallback_bins / max(T * B, 1)),
+    }
+    if return_diagnostics:
+        return inv_raw, float(hi), diagnostics
     return inv_raw, float(hi)
 
 
-def enforce_exact_budget(inv, priority_score, budget, rng=None):
+def dp_patient_priority(p_test, s, lam, rule_in_only=False):
+    """
+    Patient-level Lagrangian surplus used only to rank patients who already
+    satisfy the DP stopping rule. This does not create eligibility.
+    """
+    voi = expected_voi(p_test, s, rule_in_only=rule_in_only)
+    discount = np.exp(-(np.arange(p_test.shape[1]) + 1) * s["dt"] / s["tau_c"])
+    return discount[None, :] * voi - s["c_test"] - float(lam) + 1e-12 * p_test
+
+
+def enforce_max_budget(inv, priority_score, budget, rng=None):
+    """
+    Primary operational allocation: retain only DP/policy-eligible patients
+    and never exceed floor(budget * n). Ineligible patients are never added.
+    When eligible patients exceed capacity, rank only that eligible set using
+    each patient's priority at their policy-derived invocation epoch.
+    """
+    inv = np.asarray(inv, dtype=int)
+    priority_score = np.asarray(priority_score, dtype=float)
+    if inv.ndim != 1:
+        raise ValueError("inv must be a one-dimensional invocation-epoch array")
+    if priority_score.ndim == 1:
+        priority_score = priority_score[:, None]
+    if priority_score.ndim != 2 or priority_score.shape[0] != len(inv):
+        raise ValueError("priority_score must have shape (n_patients, n_epochs)")
+    if not np.isfinite(budget) or budget < 0.0 or budget > 1.0:
+        raise ValueError("budget must be between 0 and 1")
+    n, T = priority_score.shape
+    if np.any((inv >= T) | (inv < -1)):
+        raise ValueError("inv contains an epoch outside [-1, T-1]")
+
+    capacity = int(np.floor(float(budget) * n + 1e-12))
+    out = inv.copy()
+    eligible = np.flatnonzero(out >= 0)
+    if capacity <= 0:
+        out[:] = -1
+        return out
+    if len(eligible) <= capacity:
+        return out
+
+    score_at_stop = priority_score[eligible, out[eligible]]
+    order = np.lexsort((eligible, out[eligible], -score_at_stop))
+    out[eligible[order[capacity:]]] = -1
+    return out
+
+
+def enforce_exact_quota_benchmark(inv, priority_score, budget, rng=None):
+    """
+    Secondary retrospective fixed-quota benchmark.
+
+    Unlike the primary policy, this comparator may add patients who were not
+    selected by the underlying stopping rule in order to reach the exact quota.
+    It must not be described as the operational DP policy.
+    """
     if priority_score.ndim == 1:
         priority_score = priority_score[:, None]
     n, T = priority_score.shape
-    k = int(round(budget * n))
-    out = inv.copy()
+    k = int(np.floor(float(budget) * n + 1e-12))
+    out = np.asarray(inv, dtype=int).copy()
     if k <= 0:
         return np.full(n, -1, dtype=int)
     if k >= n:
@@ -459,10 +597,16 @@ def enforce_exact_budget(inv, priority_score, budget, rng=None):
     return out
 
 
+# Backward-compatible name for reproducing the original fixed-quota benchmark.
+# New primary-policy code must call enforce_max_budget instead.
+def enforce_exact_budget(inv, priority_score, budget, rng=None):
+    return enforce_exact_quota_benchmark(inv, priority_score, budget, rng)
+
+
 
 def clairvoyant_oracle_inv(D, s, rule_in_only=False):
     n, T = D['p_exact'].shape
-    k_bud = int(round(s['budget'] * n))
+    k_bud = int(np.floor(float(s['budget']) * n + 1e-12))
     th = s['theta']
     y = D['y'][:, None]
     pref = D['p_exact']
@@ -488,17 +632,98 @@ def clairvoyant_oracle_inv(D, s, rule_in_only=False):
 # ==============================================================================
 # 5. EVALUATION METRICS & CALIBRATION DIAGNOSTICS
 # ==============================================================================
+def final_evaluation_posterior(beliefs, mcg_result, inv, s, rule_in_only=False):
+    """
+    Evaluate every patient at the common final wearable-observation horizon.
+
+    The MCG likelihood is applied once to the final wearable posterior for
+    scanned patients. This relies on the simulator's conditional independence
+    assumption between MCG and wearable observations given the latent outcome.
+    """
+    beliefs = np.asarray(beliefs, dtype=float)
+    mcg_result = np.asarray(mcg_result, dtype=int)
+    inv = np.asarray(inv, dtype=int)
+    if beliefs.ndim != 2 or mcg_result.shape != (beliefs.shape[0],) or inv.shape != (beliefs.shape[0],):
+        raise ValueError("beliefs, mcg_result and inv have incompatible shapes")
+    p_ref_final = beliefs[:, -1]
+    p_mcg_final = bayes_mcg_update(p_ref_final, mcg_result, s)
+    if rule_in_only:
+        p_mcg_final = np.maximum(p_ref_final, p_mcg_final)
+    return np.where(inv >= 0, p_mcg_final, p_ref_final)
+
+
+def negative_mcg_deescalation_metrics(D, inv, beliefs, s, rule_in_only=False):
+    """Quantify negative-MCG de-escalation at scan time and later recovery.
+
+    The raw scan-time calculation is separated from the rule-in-only safeguard.
+    Recovery is assessed at the common final wearable horizon under bidirectional
+    updating, so a safeguard cannot be mistaken for physiological recovery.
+    """
+    y = np.asarray(D["y"], dtype=int)
+    mcg = np.asarray(D["mcg"], dtype=int)
+    beliefs = np.asarray(beliefs, dtype=float)
+    inv = np.asarray(inv, dtype=int)
+    n, T = beliefs.shape
+    scanned = inv >= 0
+    scan_epoch = np.where(scanned, np.clip(inv, 0, T - 1), T - 1)
+    p_at_scan = beliefs[np.arange(n), scan_epoch]
+    p_after_scan = bayes_mcg_update(p_at_scan, mcg, s)
+    negative = scanned & (mcg == 0)
+    above = scanned & (p_at_scan >= s["theta"])
+    above_negative = above & negative
+    raw_deescalated = above_negative & (p_after_scan < s["theta"])
+    p_final_bidirectional = final_evaluation_posterior(
+        beliefs, mcg, inv, s, rule_in_only=False
+    )
+    recovered = raw_deescalated & (p_final_bidirectional >= s["theta"])
+    true_scanned = scanned & (y == 1)
+    true_deescalated = raw_deescalated & (y == 1)
+    true_recovered = recovered & (y == 1)
+    n_scanned = int(scanned.sum())
+    n_above_negative = int(above_negative.sum())
+    n_raw_deescalated = int(raw_deescalated.sum())
+    n_true_scanned = int(true_scanned.sum())
+    n_true_deescalated = int(true_deescalated.sum())
+    return {
+        "scanned_above_threshold_rate": float(above.sum() / max(n_scanned, 1)),
+        "negative_mcg_rate": float(negative.sum() / max(n_scanned, 1)),
+        "above_threshold_negative_mcg_count": n_above_negative,
+        "raw_negative_deescalation_count": n_raw_deescalated,
+        "raw_negative_deescalation_rate_among_above_negative": float(
+            n_raw_deescalated / max(n_above_negative, 1)
+        ),
+        "effective_negative_deescalation_count": 0 if rule_in_only else n_raw_deescalated,
+        "true_high_risk_scanned_count": n_true_scanned,
+        "true_high_risk_deescalation_count": n_true_deescalated,
+        "true_high_risk_deescalation_rate_among_scanned": float(
+            n_true_deescalated / max(n_true_scanned, 1)
+        ),
+        "future_wearable_recovery_count": int(recovered.sum()),
+        "future_wearable_recovery_rate_among_raw_deescalations": float(
+            recovered.sum() / max(n_raw_deescalated, 1)
+        ),
+        "true_high_risk_recovery_count": int(true_recovered.sum()),
+    }
+
+
 def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None, beliefs=None):
+    """Evaluate allocation policies using a common generative reference.
+
+    By default, classification uses D['p_exact'] at the final wearable epoch
+    for every patient, with one MCG likelihood update for scanned patients.
+    The optional beliefs argument is reserved for explicitly defined ablations.
+    Model-specific calibrated trajectories determine allocation, not the
+    common reference evaluator used to compare allocation value.
+    """
     y, th = D['y'], s['theta']
     p_mat = D['p_exact'] if beliefs is None else beliefs
     n, T = p_mat.shape
     got = inv >= 0
     tau_s = np.where(got, np.clip(inv, 0, T - 1), T - 1)
-    pref = p_mat[np.arange(n), tau_s]
-    p_upd = bayes_mcg_update(pref, D['mcg'], s)
-    if rule_in_only:
-        p_upd = np.maximum(pref, p_upd)
-    p_final = np.where(got, p_upd, pref)
+    # All policies are evaluated at the same final wearable-observation horizon.
+    p_final = final_evaluation_posterior(
+        p_mat, D['mcg'], inv, s, rule_in_only=rule_in_only
+    )
     act = p_final >= th
     nf = float(n)
     inv_r = float(got.mean())
@@ -507,7 +732,12 @@ def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None, beliefs=None):
     wt = np.exp(-np.where(got, (inv + 1) * s['dt'], T * s['dt']) / s['tau_c'])
     nb_d = 1000.0 * (float((wt * (act & (y == 1))).sum()) / nf - (float((wt * (act & (y == 0))).sum()) / nf) * th / (1.0 - th)) - 1000.0 * s['c_test'] * inv_r
     hp = bool((y == 1).any())
-    return dict(recall=float(got[y == 1].mean()) if hp else 0.0, missed=float((~act)[y == 1].mean()) if hp else 0.0, netben=float(nb_g), netben_cost=float(nb_c), netben_disc=float(nb_d), ttd_med=float(np.median((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), ttd_mean=float(np.mean((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), inv_rate=inv_r, raw_rate=float(inv_r if raw_rate is None else raw_rate))
+    deesc = negative_mcg_deescalation_metrics(D, inv, p_mat, s, rule_in_only=rule_in_only)
+    eligible_r = float(inv_r if raw_rate is None else raw_rate)
+    budget_r = float(s.get('budget', 1.0))
+    tti_med = float(np.median((inv[got] + 1) * s['dt'])) if got.any() else float('nan')
+    tti_mean = float(np.mean((inv[got] + 1) * s['dt'])) if got.any() else float('nan')
+    return dict(recall=float(got[y == 1].mean()) if hp else 0.0, missed=float((~act)[y == 1].mean()) if hp else 0.0, netben=float(nb_g), netben_cost=float(nb_c), netben_disc=float(nb_d), tti_med=tti_med, tti_mean=tti_mean, ttd_med=tti_med, ttd_mean=tti_mean, inv_rate=inv_r, raw_rate=eligible_r, eligible_rate=eligible_r, unused_capacity_rate=max(0.0, budget_r - inv_r), budget_utilization=(inv_r / budget_r if budget_r > 0 else 0.0), forced_scan_rate=max(0.0, inv_r - eligible_r), **deesc)
 
 
 
@@ -577,13 +807,18 @@ def run_replicate(seed, s, want_nn=True, want_platt=True):
         res = {}
         invs_m = {}
         lambdas = {}
+        dp_diagnostics = {}
 
         for pname, (sd, st) in scores.items():
             inv_raw = sequential_threshold_policy(sd, st, b)
             raw_r = float((inv_raw >= 0).mean())
-            inv = enforce_exact_budget(inv_raw, st, b, rng)
+            inv = enforce_max_budget(inv_raw, st, b)
             invs_m[pname] = inv
             res[pname] = evaluate_policy(test, inv, s, rule_in_only=ri, raw_rate=raw_r)
+            inv_quota = enforce_exact_quota_benchmark(inv_raw, st, b, rng)
+            res[pname + " [Exact-quota benchmark]"] = evaluate_policy(
+                test, inv_quota, s, rule_in_only=ri, raw_rate=raw_r
+            )
 
         voi_specs = [
             ("Oracle Bayes + VOI", dev["p_exact"], test["p_exact"]),
@@ -594,16 +829,23 @@ def run_replicate(seed, s, want_nn=True, want_platt=True):
             voi_specs.append(("Fuzzy + VOI (Platt)", fz_plt_d, fz_plt_t))
 
         for pname, pd_, pt_ in voi_specs:
-            inv_raw, lam = dp_voi_policy(pd_, pt_, s, rule_in_only=ri)
+            inv_raw, lam, dp_info = dp_voi_policy(pd_, pt_, s, rule_in_only=ri, return_diagnostics=True)
             raw_r = float((inv_raw >= 0).mean())
-            pri = expected_voi(pt_, s, rule_in_only=ri) + 1e-9 * pt_
-            inv = enforce_exact_budget(inv_raw, pri, b, rng)
+            voi_patient = expected_voi(pt_, s, rule_in_only=ri)
+            pri = dp_patient_priority(pt_, s, lam, rule_in_only=ri)
+            inv = enforce_max_budget(inv_raw, pri, b)
             invs_m[pname] = inv
             lambdas[pname] = lam
+            dp_diagnostics[pname] = dp_info
             res[pname] = evaluate_policy(test, inv, s, rule_in_only=ri, raw_rate=raw_r)
+            quota_priority = voi_patient + 1e-9 * pt_
+            inv_quota = enforce_exact_quota_benchmark(inv_raw, quota_priority, b, rng)
+            res[pname + " [Exact-quota benchmark]"] = evaluate_policy(
+                test, inv_quota, s, rule_in_only=ri, raw_rate=raw_r
+            )
 
         rand_inv = np.full(s["n_test"], -1, dtype=int)
-        rand_inv[rng.choice(s["n_test"], int(round(b * s["n_test"])), replace=False)] = 0
+        rand_inv[rng.choice(s["n_test"], int(np.floor(float(b) * s["n_test"] + 1e-12)), replace=False)] = 0
         res["Random"] = evaluate_policy(test, rand_inv, s, rule_in_only=ri)
         res["No MCG"] = evaluate_policy(test, np.full(s["n_test"], -1, dtype=int), s, rule_in_only=ri)
         res["MCG for all"] = evaluate_policy(test, np.zeros(s["n_test"], dtype=int), s, rule_in_only=ri)
@@ -614,10 +856,11 @@ def run_replicate(seed, s, want_nn=True, want_platt=True):
         dom_vals = fz_dom[np.flatnonzero(got_fz_voi), invs_m["Fuzzy + VOI (Isotonic)"][got_fz_voi]]
         res["_meta"] = dict(
             lambdas=lambdas,
+            dp_transition_diagnostics=dp_diagnostics,
             trace_fuzzy_voi=float((dom_vals >= 0.5).mean()) if len(dom_vals) > 0 else 0.0,
-            pooled_ttd_fuzzy_voi=((invs_m["Fuzzy + VOI (Isotonic)"][got_fz_voi] + 1) * s["dt"]).tolist(),
-            pooled_ttd_lr_voi=((invs_m["Logistic + VOI"][invs_m["Logistic + VOI"] >= 0] + 1) * s["dt"]).tolist(),
-            pooled_ttd_oracle_voi=((invs_m["Oracle Bayes + VOI"][invs_m["Oracle Bayes + VOI"] >= 0] + 1) * s["dt"]).tolist(),
+            pooled_tti_fuzzy_voi=((invs_m["Fuzzy + VOI (Isotonic)"][got_fz_voi] + 1) * s["dt"]).tolist(),
+            pooled_tti_lr_voi=((invs_m["Logistic + VOI"][invs_m["Logistic + VOI"] >= 0] + 1) * s["dt"]).tolist(),
+            pooled_tti_oracle_voi=((invs_m["Oracle Bayes + VOI"][invs_m["Oracle Bayes + VOI"] >= 0] + 1) * s["dt"]).tolist(),
         )
         out_modes[mode_name] = res
         saved_invs[mode_name] = invs_m
@@ -645,52 +888,89 @@ def summarise_list(vals):
             float(np.quantile(a, 0.025)), float(np.quantile(a, 0.975))]
 
 
-def paired_tests(runs, contrasts, metrics=("netben", "missed", "ttd_med")):
+def holm_adjust(p_values):
+    """Holm-Bonferroni adjusted p-values, returned in original order."""
+    p = np.asarray(p_values, dtype=float)
+    if p.ndim != 1:
+        raise ValueError("p_values must be one-dimensional")
+    if p.size == 0:
+        return np.asarray([], dtype=float)
+    order = np.argsort(p)
+    adjusted = np.empty_like(p)
+    running_max = 0.0
+    m = len(p)
+    for rank, idx in enumerate(order):
+        value = min(1.0, float(p[idx]) * (m - rank))
+        running_max = max(running_max, value)
+        adjusted[idx] = running_max
+    return adjusted
+
+
+def paired_tests(runs, contrasts, metrics=("netben", "netben_cost", "netben_disc", "missed", "tti_med")):
     raw = {}
     for metric in metrics:
-        pvals_t = []
-        keys = []
+        pvals_t, pvals_w, keys = [], [], []
         for a, b in contrasts:
             diffs = np.array([r[a][metric] - r[b][metric] for r in runs], dtype=float)
-            diffs = diffs[~np.isnan(diffs)]
-            if len(diffs) == 0:
-                k = a + ' minus ' + b
-                raw[(metric, k)] = dict(mean=float('nan'), sd=float('nan'), q025=float('nan'), q975=float('nan'), cohens_dz=float('nan'), p_ttest=1.0, p_wilcoxon=1.0)
-                pvals_t.append(1.0); keys.append(k); continue
+            diffs = diffs[np.isfinite(diffs)]
+            k = a + " minus " + b
+            n_pairs = int(len(diffs))
+            if n_pairs == 0:
+                raw[(metric, k)] = dict(
+                    n_pairs=0, mean=float("nan"), sd=float("nan"),
+                    replicate_q025=float("nan"), replicate_q975=float("nan"),
+                    ci95_low=float("nan"), ci95_high=float("nan"),
+                    cohens_dz=float("nan"), p_ttest=1.0, p_wilcoxon=1.0
+                )
+                pvals_t.append(1.0)
+                pvals_w.append(1.0)
+                keys.append(k)
+                continue
+
             mean_d = float(np.mean(diffs))
-            sd_d = float(np.std(diffs, ddof=1)) if len(diffs) > 1 else 0.0
-            dz = mean_d / sd_d if sd_d > 1e-12 else 0.0
-            if sd_d > 1e-12 and len(diffs) > 1:
-                _, pt = stats.ttest_1samp(diffs, 0.0)
+            sd_d = float(np.std(diffs, ddof=1)) if n_pairs > 1 else 0.0
+            dz = mean_d / sd_d if sd_d > 1e-12 else (0.0 if abs(mean_d) <= 1e-12 else float("inf"))
+            if n_pairs > 1:
+                se = sd_d / np.sqrt(n_pairs)
+                crit = float(stats.t.ppf(0.975, n_pairs - 1))
+                ci_low, ci_high = mean_d - crit * se, mean_d + crit * se
                 try:
-                    _, pw = stats.wilcoxon(diffs)
+                    _, pt = stats.ttest_1samp(diffs, 0.0)
+                    pt = float(pt) if np.isfinite(pt) else (0.0 if abs(mean_d) > 1e-12 else 1.0)
+                except Exception:
+                    pt = 1.0
+                try:
+                    _, pw = stats.wilcoxon(diffs, alternative="two-sided", zero_method="wilcox", method="auto")
+                    pw = float(pw) if np.isfinite(pw) else 1.0
                 except ValueError:
                     pw = 1.0
             else:
-                pt, pw = 1.0, 1.0
-            k = f"{a} minus {b}"
+                ci_low = ci_high = float("nan")
+                pt = pw = 1.0
+
             raw[(metric, k)] = dict(
+                n_pairs=n_pairs,
                 mean=mean_d,
                 sd=sd_d,
-                q025=float(np.quantile(diffs, 0.025)),
-                q975=float(np.quantile(diffs, 0.975)),
+                replicate_q025=float(np.quantile(diffs, 0.025)),
+                replicate_q975=float(np.quantile(diffs, 0.975)),
+                ci95_low=float(ci_low),
+                ci95_high=float(ci_high),
                 cohens_dz=float(dz),
                 p_ttest=float(pt),
                 p_wilcoxon=float(pw),
             )
             pvals_t.append(pt)
+            pvals_w.append(pw)
             keys.append(k)
 
-        order = np.argsort(pvals_t)
-        m = len(pvals_t)
-        adj = np.zeros(m)
-        running_max = 0.0
-        for rank, idx in enumerate(order):
-            val = min(1.0, pvals_t[idx] * (m - rank))
-            running_max = max(running_max, val)
-            adj[idx] = running_max
+        adj_t = holm_adjust(pvals_t)
+        adj_w = holm_adjust(pvals_w)
         for idx, k in enumerate(keys):
-            raw[(metric, k)]["p_holm"] = float(adj[idx])
+            raw[(metric, k)]["p_holm_ttest"] = float(adj_t[idx])
+            raw[(metric, k)]["p_holm_wilcoxon"] = float(adj_w[idx])
+            # Backward-compatible field used by existing manuscript table scripts.
+            raw[(metric, k)]["p_holm"] = float(adj_t[idx])
 
     out = {}
     for (metric, k), d in raw.items():
@@ -701,7 +981,35 @@ def paired_tests(runs, contrasts, metrics=("netben", "missed", "ttd_med")):
 # ==============================================================================
 # 8. QUEUEING EXPERIMENT (ACTUAL VOI POLICIES + STOCHASTIC EXAM DURATION)
 # ==============================================================================
-def simulate_queue(inv, beliefs, y, s, rng, load_per_day=96, exam_mode="fixed"):
+def _next_scanner_open_time(time_min, operating_hours):
+    """Return the next time the scanner is open (minutes from simulation start)."""
+    if operating_hours == 24:
+        return float(time_min)
+    if operating_hours == 12:
+        open_minute = 8 * 60
+    elif operating_hours == 16:
+        open_minute = 6 * 60
+    else:
+        raise ValueError("operating_hours must be one of 12, 16, or 24")
+    day = int(np.floor(time_min / 1440.0))
+    day_start = day * 1440.0
+    open_time = day_start + open_minute
+    close_time = open_time + operating_hours * 60.0
+    if time_min < open_time:
+        return open_time
+    if time_min >= close_time:
+        return open_time + 1440.0
+    return float(time_min)
+
+
+def simulate_queue(inv, beliefs, y, s, rng, load_per_day=96, exam_mode="fixed", operating_hours=24):
+    """Single-server, non-preemptive queue with a daily scanner operating window.
+
+    Waiting patients are selected by FIFO or VOI priority only when the scanner
+    becomes available. An examination already in progress is never interrupted.
+    """
+    if operating_hours not in (12, 16, 24):
+        raise ValueError("operating_hours must be one of 12, 16, or 24")
     n = len(inv)
     arrive = np.cumsum(rng.exponential(1440.0 / load_per_day, n))
     sel = np.flatnonzero(inv >= 0)
@@ -713,10 +1021,12 @@ def simulate_queue(inv, beliefs, y, s, rng, load_per_day=96, exam_mode="fixed"):
 
     if exam_mode == "fixed":
         durations = np.full(len(sel), 20.0)
-    else:
+    elif exam_mode == "stochastic":
         shape = (20.0 / 6.0) ** 2
         scale = 20.0 / shape
         durations = rng.gamma(shape, scale, len(sel))
+    else:
+        raise ValueError("exam_mode must be 'fixed' or 'stochastic'")
 
     out = {}
     for mode in ["FIFO", "VOI-Priority"]:
@@ -726,9 +1036,12 @@ def simulate_queue(inv, beliefs, y, s, rng, load_per_day=96, exam_mode="fixed"):
         while i < len(sel) or queue:
             if not queue:
                 now = max(now, ready[order[i]])
+            now = _next_scanner_open_time(now, operating_hours)
             while i < len(sel) and ready[order[i]] <= now:
                 queue.append(order[i])
                 i += 1
+            if not queue:
+                continue
             j = queue.pop(0) if mode == "FIFO" else queue.pop(int(np.argmax(pri[queue])))
             wait[j] = now - ready[j]
             now += durations[j]
@@ -738,5 +1051,12 @@ def simulate_queue(inv, beliefs, y, s, rng, load_per_day=96, exam_mode="fixed"):
             p90_hr=float(np.quantile(wait[hr], 0.90)) if hr.any() else 0.0,
             median_all=float(np.median(wait)),
             p90_all=float(np.quantile(wait, 0.90)),
+            operating_hours=float(operating_hours),
+            hospital_arrivals_per_day=float(load_per_day),
+            scanner_arrivals_per_day=float(load_per_day * len(sel) / max(n, 1)),
+            theoretical_capacity_per_day=float(operating_hours * 60.0 / 20.0),
+            offered_load_utilization=float(
+                (load_per_day * len(sel) / max(n, 1)) / (operating_hours * 60.0 / 20.0)
+            ),
         )
     return out

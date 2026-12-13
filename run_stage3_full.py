@@ -30,12 +30,20 @@ def _worker_main_and_derived(seed):
                 inv = ref_inv
                 lam = out_modes["standard"]["_meta"]["lambdas"][pol_name]
                 raw_r = out_modes["standard"][pol_name]["raw_rate"]
+                dp_diag = out_modes["standard"]["_meta"]["dp_transition_diagnostics"][pol_name]
             else:
-                inv_raw, lam = bm.dp_voi_policy(pd_, pt_, s, rule_in_only=False, n_bins=K)
+                inv_raw, lam, dp_diag = bm.dp_voi_policy(
+                    pd_, pt_, s, rule_in_only=False, n_bins=K, return_diagnostics=True
+                )
                 raw_r = float((inv_raw >= 0).mean())
-                pri = bm.expected_voi(pt_, s, rule_in_only=False) + 1e-9 * pt_
-                inv = bm.enforce_exact_budget(inv_raw, pri, s["budget"], rng)
+                pri = bm.dp_patient_priority(pt_, s, lam, rule_in_only=False)
+                inv = bm.enforce_max_budget(inv_raw, pri, s["budget"], rng)
             ev = bm.evaluate_policy(test, inv, s, rule_in_only=False, raw_rate=raw_r)
+            ev["dev_eligible_rate"] = dp_diag["dev_eligible_rate"]
+            ev["test_eligible_rate"] = dp_diag["test_eligible_rate"]
+            ev["development_budget_slack"] = dp_diag["development_budget_slack"]
+            ev["transition_fallback_fraction"] = dp_diag["transition_fallback_fraction"]
+            ev["mean_fallback_fraction"] = dp_diag["mean_fallback_fraction"]
             agree = float(((inv >= 0) == (ref_inv >= 0)).mean())
             both = (inv >= 0) & (ref_inv >= 0)
             epoch_diff = float(np.mean(np.abs(inv[both] - ref_inv[both])) * s["dt"]) if both.any() else 0.0
@@ -61,17 +69,17 @@ def _worker_main_and_derived(seed):
             continue
         ob_d = bm.compute_exact_bayes(dev, s, active_channels=chs, use_pretest=use_z0)
         ob_t = bm.compute_exact_bayes(test, s, active_channels=chs, use_pretest=use_z0)
-        inv_raw, _ = bm.dp_voi_policy(ob_d, ob_t, s, rule_in_only=False)
-        pri = bm.expected_voi(ob_t, s, rule_in_only=False) + 1e-9 * ob_t
-        inv_ob = bm.enforce_exact_budget(inv_raw, pri, s["budget"], rng)
+        inv_raw, lam_ob = bm.dp_voi_policy(ob_d, ob_t, s, rule_in_only=False)
+        pri = bm.dp_patient_priority(ob_t, s, lam_ob, rule_in_only=False)
+        inv_ob = bm.enforce_max_budget(inv_raw, pri, s["budget"], rng)
         ablations["Oracle Bayes + VOI"][label] = bm.evaluate_policy(test, inv_ob, s, raw_rate=float((inv_raw >= 0).mean()), beliefs=ob_t)
 
         fd_a, _ = bm.fuzzy_trajectory(dev, s["w_isf"], crisp=False, use_pretest=use_z0, active_channels=chs)
         ft_a, _ = bm.fuzzy_trajectory(test, s["w_isf"], crisp=False, use_pretest=use_z0, active_channels=chs)
         iso_d, iso_t = bm.calibrate_scores(fd_a, dev["y"], ft_a, method="isotonic")
-        inv_raw_f, _ = bm.dp_voi_policy(iso_d, iso_t, s, rule_in_only=False)
-        pri_f = bm.expected_voi(iso_t, s, rule_in_only=False) + 1e-9 * iso_t
-        inv_fz = bm.enforce_exact_budget(inv_raw_f, pri_f, s["budget"], rng)
+        inv_raw_f, lam_f = bm.dp_voi_policy(iso_d, iso_t, s, rule_in_only=False)
+        pri_f = bm.dp_patient_priority(iso_t, s, lam_f, rule_in_only=False)
+        inv_fz = bm.enforce_max_budget(inv_raw_f, pri_f, s["budget"], rng)
         ablations["Fuzzy + VOI (Isotonic)"][label] = bm.evaluate_policy(test, inv_fz, s, raw_rate=float((inv_raw_f >= 0).mean()), beliefs=ob_t)
 
     # --- Module 4: 2D OPM-MCG Diagnostic Performance & Likelihood-Ratio Grid ---
@@ -96,13 +104,13 @@ def _worker_main_and_derived(seed):
             ("Logistic + VOI", lr_d, lr_t),
             ("Fuzzy + VOI (Isotonic)", fz_iso_d, fz_iso_t),
         ]:
-            inv_raw, _ = bm.dp_voi_policy(pd_, pt_, s_op, rule_in_only=False)
-            pri = bm.expected_voi(pt_, s_op, rule_in_only=False) + 1e-9 * pt_
-            inv = bm.enforce_exact_budget(inv_raw, pri, s_op["budget"], rng)
+            inv_raw, lam = bm.dp_voi_policy(pd_, pt_, s_op, rule_in_only=False)
+            pri = bm.dp_patient_priority(pt_, s_op, lam, rule_in_only=False)
+            inv = bm.enforce_max_budget(inv_raw, pri, s_op["budget"], rng)
             se_sp_grid[key][pname] = bm.evaluate_policy(test_op, inv, s_op, raw_rate=float((inv_raw >= 0).mean()))
 
         rand_inv = np.full(s["n_test"], -1, dtype=int)
-        rand_inv[rng.choice(s["n_test"], int(round(s["budget"] * s["n_test"])), replace=False)] = 0
+        rand_inv[rng.choice(s["n_test"], int(np.floor(float(s["budget"]) * s["n_test"] + 1e-12)), replace=False)] = 0
         se_sp_grid[key]["Random"] = bm.evaluate_policy(test_op, rand_inv, s_op)
         se_sp_grid[key]["No MCG"] = bm.evaluate_policy(test_op, np.full(s["n_test"], -1, dtype=int), s_op)
 
@@ -124,9 +132,9 @@ def _worker_main_and_derived(seed):
             ("Logistic + VOI", lr_d, lr_t),
             ("Fuzzy + VOI (Isotonic)", fz_iso_d, fz_iso_t),
         ]:
-            inv_raw, _ = bm.dp_voi_policy(pd_, pt_, sb, rule_in_only=False)
-            pri = bm.expected_voi(pt_, sb, rule_in_only=False) + 1e-9 * pt_
-            inv = bm.enforce_exact_budget(inv_raw, pri, b_val, rng)
+            inv_raw, lam = bm.dp_voi_policy(pd_, pt_, sb, rule_in_only=False)
+            pri = bm.dp_patient_priority(pt_, sb, lam, rule_in_only=False)
+            inv = bm.enforce_max_budget(inv_raw, pri, b_val, rng)
             bres[pname] = bm.evaluate_policy(test, inv, sb, raw_rate=float((inv_raw >= 0).mean()))
         for pname, (sd, st) in [
             ("Fuzzy rules", (bm.fuzzy_trajectory(dev, s["w_isf"], crisp=False)[0] + 1e-6 * dev["z0"][:, None],
@@ -135,10 +143,10 @@ def _worker_main_and_derived(seed):
                              bm.fuzzy_trajectory(test, s["w_isf"], crisp=True)[0] + 1e-6 * test["z0"][:, None])),
         ]:
             inv_raw = bm.sequential_threshold_policy(sd, st, b_val)
-            inv = bm.enforce_exact_budget(inv_raw, st, b_val, rng)
+            inv = bm.enforce_max_budget(inv_raw, st, b_val, rng)
             bres[pname] = bm.evaluate_policy(test, inv, sb, raw_rate=float((inv_raw >= 0).mean()))
         rand_inv = np.full(s["n_test"], -1, dtype=int)
-        rand_inv[rng.choice(s["n_test"], int(round(b_val * s["n_test"])), replace=False)] = 0
+        rand_inv[rng.choice(s["n_test"], int(np.floor(float(b_val) * s["n_test"] + 1e-12)), replace=False)] = 0
         bres["Random"] = bm.evaluate_policy(test, rand_inv, sb)
         bres["No MCG"] = bm.evaluate_policy(test, np.full(s["n_test"], -1, dtype=int), sb)
         bres["Clairvoyant Oracle"] = bm.evaluate_policy(test, bm.clairvoyant_oracle_inv(test, sb, False), sb)
@@ -147,18 +155,23 @@ def _worker_main_and_derived(seed):
     # --- Module 7: Single-Scanner Queueing on Actual VOI Stopping Policies ---
     queue_res = {}
     for pol_label, inv_pol, bel_pol in [
-        ("Fuzzy + VOI (Isotonic)", saved_invs["standard"]["Fuzzy + VOI (Isotonic)"], fz_iso_t),
+        ("Oracle Bayes + VOI", saved_invs["standard"]["Oracle Bayes + VOI"], test["p_exact"]),
         ("Logistic + VOI", saved_invs["standard"]["Logistic + VOI"], lr_t),
-        ("Fuzzy rules", saved_invs["standard"]["Fuzzy rules"], fz_iso_t),
+        ("Fuzzy + VOI (Isotonic)", saved_invs["standard"]["Fuzzy + VOI (Isotonic)"], fz_iso_t),
     ]:
         queue_res[pol_label] = {}
         for load in [96, 400]:
             queue_res[pol_label][str(load)] = {}
-            for emode in ["fixed", "stochastic"]:
-                qrng = np.random.default_rng(seed + 90000 + load + (0 if emode == "fixed" else 7))
-                queue_res[pol_label][str(load)][emode] = bm.simulate_queue(
-                    inv_pol, bel_pol, test["y"], s, qrng, load_per_day=load, exam_mode=emode
-                )
+            for hours in [12, 16, 24]:
+                queue_res[pol_label][str(load)][str(hours)] = {}
+                for emode in ["fixed", "stochastic"]:
+                    qrng = np.random.default_rng(
+                        seed + 90000 + load + hours * 100 + (0 if emode == "fixed" else 7)
+                    )
+                    queue_res[pol_label][str(load)][str(hours)][emode] = bm.simulate_queue(
+                        inv_pol, bel_pol, test["y"], s, qrng,
+                        load_per_day=load, exam_mode=emode, operating_hours=hours
+                    )
 
     return seed, out_modes, cal, dp_conv, ablations, se_sp_grid, budget_sweep, queue_res
 
@@ -191,16 +204,16 @@ def _worker_prevalence(args):
         ("Logistic + VOI", lr_d, lr_t),
         ("Fuzzy + VOI (Isotonic)", iso_d, iso_t),
     ]:
-        inv_raw, _ = bm.dp_voi_policy(pd_, pt_, s, rule_in_only=False)
-        pri = bm.expected_voi(pt_, s, rule_in_only=False) + 1e-9 * pt_
-        inv = bm.enforce_exact_budget(inv_raw, pri, b, rng)
+        inv_raw, lam = bm.dp_voi_policy(pd_, pt_, s, rule_in_only=False)
+        pri = bm.dp_patient_priority(pt_, s, lam, rule_in_only=False)
+        inv = bm.enforce_max_budget(inv_raw, pri, b, rng)
         out[pname] = bm.evaluate_policy(test, inv, s, raw_rate=float((inv_raw >= 0).mean()))
     for pname, sd, st in [
         ("Fuzzy rules", fz_d + 1e-6 * dev["z0"][:, None], fz_t + 1e-6 * test["z0"][:, None]),
         ("Crisp rules", cr_d + 1e-6 * dev["z0"][:, None], cr_t + 1e-6 * test["z0"][:, None]),
     ]:
         inv_raw = bm.sequential_threshold_policy(sd, st, b)
-        inv = bm.enforce_exact_budget(inv_raw, st, b, rng)
+        inv = bm.enforce_max_budget(inv_raw, st, b, rng)
         out[pname] = bm.evaluate_policy(test, inv, s, raw_rate=float((inv_raw >= 0).mean()))
     rand_inv = np.full(s["n_test"], -1, dtype=int)
     rand_inv[rng.choice(s["n_test"], int(round(b * s["n_test"])), replace=False)] = 0
@@ -219,9 +232,9 @@ def _worker_isf_grid(args):
     dev = bm.simulate_cohort(s["n_dev"], s, rng, compute_bayes=True)
     test = bm.simulate_cohort(s["n_test"], s, rng, compute_bayes=True)
 
-    inv_ob_raw, _ = bm.dp_voi_policy(dev["p_exact"], test["p_exact"], s, rule_in_only=False)
-    pri_ob = bm.expected_voi(test["p_exact"], s, rule_in_only=False) + 1e-9 * test["p_exact"]
-    inv_ob = bm.enforce_exact_budget(inv_ob_raw, pri_ob, s["budget"], rng)
+    inv_ob_raw, lam_ob = bm.dp_voi_policy(dev["p_exact"], test["p_exact"], s, rule_in_only=False)
+    pri_ob = bm.dp_patient_priority(test["p_exact"], s, lam_ob, rule_in_only=False)
+    inv_ob = bm.enforce_max_budget(inv_ob_raw, pri_ob, s["budget"], rng)
     res_ob = bm.evaluate_policy(test, inv_ob, s, raw_rate=float((inv_ob_raw >= 0).mean()))
 
     w_grid = [0.0, 0.2, 0.5, 0.8, 1.0]
@@ -232,9 +245,9 @@ def _worker_isf_grid(args):
         fd, _ = bm.fuzzy_trajectory(dev, w_val, crisp=False)
         ft, _ = bm.fuzzy_trajectory(test, w_val, crisp=False)
         iso_d, iso_t = bm.calibrate_scores(fd, dev["y"], ft, method="isotonic")
-        inv_raw, _ = bm.dp_voi_policy(iso_d, iso_t, s, rule_in_only=False)
-        pri = bm.expected_voi(iso_t, s, rule_in_only=False) + 1e-9 * iso_t
-        inv = bm.enforce_exact_budget(inv_raw, pri, s["budget"], rng)
+        inv_raw, lam = bm.dp_voi_policy(iso_d, iso_t, s, rule_in_only=False)
+        pri = bm.dp_patient_priority(iso_t, s, lam, rule_in_only=False)
+        inv = bm.enforce_max_budget(inv_raw, pri, s["budget"], rng)
         ev = bm.evaluate_policy(test, inv, s, raw_rate=float((inv_raw >= 0).mean()))
         if w_val == 0.0:
             inv_w0 = inv >= 0
@@ -244,9 +257,9 @@ def _worker_isf_grid(args):
             ev["trop_dep"] = float(1.0 - (inv_w0 & got).sum() / max(got.sum(), 1))
         w_res[f"{w_val:.1f}"] = ev
 
-        inv_dev_raw, _ = bm.dp_voi_policy(iso_d, iso_d, s, rule_in_only=False)
-        pri_d = bm.expected_voi(iso_d, s, rule_in_only=False) + 1e-9 * iso_d
-        inv_dev = bm.enforce_exact_budget(inv_dev_raw, pri_d, s["budget"], rng)
+        inv_dev_raw, lam_dev = bm.dp_voi_policy(iso_d, iso_d, s, rule_in_only=False)
+        pri_d = bm.dp_patient_priority(iso_d, s, lam_dev, rule_in_only=False)
+        inv_dev = bm.enforce_max_budget(inv_dev_raw, pri_d, s["budget"], rng)
         dev_nb[w_val] = bm.evaluate_policy(dev, inv_dev, s)["netben"]
 
     best_w = max(w_grid, key=lambda wv: dev_nb[wv])
@@ -307,16 +320,16 @@ def main():
         runs_m = [x[1][mode] for x in main_out]
         pol_names = [k for k in runs_m[0].keys() if not k.startswith("_")]
         pol_summary = {p: agg_dict_runs([r[p] for r in runs_m]) for p in pol_names}
-        pooled_fz = np.concatenate([r["_meta"]["pooled_ttd_fuzzy_voi"] for r in runs_m])
-        pooled_lr = np.concatenate([r["_meta"]["pooled_ttd_lr_voi"] for r in runs_m])
-        pooled_ob = np.concatenate([r["_meta"]["pooled_ttd_oracle_voi"] for r in runs_m])
+        pooled_fz = np.concatenate([r["_meta"]["pooled_tti_fuzzy_voi"] for r in runs_m])
+        pooled_lr = np.concatenate([r["_meta"]["pooled_tti_lr_voi"] for r in runs_m])
+        pooled_ob = np.concatenate([r["_meta"]["pooled_tti_oracle_voi"] for r in runs_m])
         pol_summary["_meta"] = dict(
             trace_fuzzy_voi=bm.summarise_list([r["_meta"]["trace_fuzzy_voi"] for r in runs_m]),
             lambdas={p: bm.summarise_list([r["_meta"]["lambdas"][p] for r in runs_m])
                      for p in runs_m[0]["_meta"]["lambdas"]},
-            pooled_ttd_fuzzy_voi=[float(np.median(pooled_fz)), float(np.quantile(pooled_fz, 0.25)), float(np.quantile(pooled_fz, 0.75)), float(np.mean(pooled_fz))],
-            pooled_ttd_lr_voi=[float(np.median(pooled_lr)), float(np.quantile(pooled_lr, 0.25)), float(np.quantile(pooled_lr, 0.75)), float(np.mean(pooled_lr))],
-            pooled_ttd_oracle_voi=[float(np.median(pooled_ob)), float(np.quantile(pooled_ob, 0.25)), float(np.quantile(pooled_ob, 0.75)), float(np.mean(pooled_ob))],
+            pooled_tti_fuzzy_voi=[float(np.median(pooled_fz)), float(np.quantile(pooled_fz, 0.25)), float(np.quantile(pooled_fz, 0.75)), float(np.mean(pooled_fz))],
+            pooled_tti_lr_voi=[float(np.median(pooled_lr)), float(np.quantile(pooled_lr, 0.25)), float(np.quantile(pooled_lr, 0.75)), float(np.mean(pooled_lr))],
+            pooled_tti_oracle_voi=[float(np.median(pooled_ob)), float(np.quantile(pooled_ob, 0.25)), float(np.quantile(pooled_ob, 0.75)), float(np.mean(pooled_ob))],
         )
         final["module1_main"][mode] = dict(
             policies=pol_summary,

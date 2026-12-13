@@ -1,0 +1,37 @@
+name: Negative-MCG de-escalation diagnostics
+
+on:
+  push:
+    branches:
+      - journal-revision-v1
+    paths:
+      - ".github/workflows/revision-deescalation.yml"
+
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out revision branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Recompute de-escalation diagnostics on primary seeds
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+        run: |
+          python run_deescalation_diagnostics.py --reps 30 --workers 2 --output results/deescalation_diagnostics.json
+      - name: Upload de-escalation diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: deescalation-diagnostics-30-replicates
+          path: results/deescalation_diagnostics.json
+          if-no-files-found: error
