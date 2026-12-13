@@ -652,6 +652,60 @@ def final_evaluation_posterior(beliefs, mcg_result, inv, s, rule_in_only=False):
     return np.where(inv >= 0, p_mcg_final, p_ref_final)
 
 
+def negative_mcg_deescalation_metrics(D, inv, beliefs, s, rule_in_only=False):
+    """Quantify negative-MCG de-escalation at scan time and later recovery.
+
+    The raw scan-time calculation is separated from the rule-in-only safeguard.
+    Recovery is assessed at the common final wearable horizon under bidirectional
+    updating, so a safeguard cannot be mistaken for physiological recovery.
+    """
+    y = np.asarray(D["y"], dtype=int)
+    mcg = np.asarray(D["mcg"], dtype=int)
+    beliefs = np.asarray(beliefs, dtype=float)
+    inv = np.asarray(inv, dtype=int)
+    n, T = beliefs.shape
+    scanned = inv >= 0
+    scan_epoch = np.where(scanned, np.clip(inv, 0, T - 1), T - 1)
+    p_at_scan = beliefs[np.arange(n), scan_epoch]
+    p_after_scan = bayes_mcg_update(p_at_scan, mcg, s)
+    negative = scanned & (mcg == 0)
+    above = scanned & (p_at_scan >= s["theta"])
+    above_negative = above & negative
+    raw_deescalated = above_negative & (p_after_scan < s["theta"])
+    p_final_bidirectional = final_evaluation_posterior(
+        beliefs, mcg, inv, s, rule_in_only=False
+    )
+    recovered = raw_deescalated & (p_final_bidirectional >= s["theta"])
+    true_scanned = scanned & (y == 1)
+    true_deescalated = raw_deescalated & (y == 1)
+    true_recovered = recovered & (y == 1)
+    n_scanned = int(scanned.sum())
+    n_above_negative = int(above_negative.sum())
+    n_raw_deescalated = int(raw_deescalated.sum())
+    n_true_scanned = int(true_scanned.sum())
+    n_true_deescalated = int(true_deescalated.sum())
+    return {
+        "scanned_above_threshold_rate": float(above.sum() / max(n_scanned, 1)),
+        "negative_mcg_rate": float(negative.sum() / max(n_scanned, 1)),
+        "above_threshold_negative_mcg_count": n_above_negative,
+        "raw_negative_deescalation_count": n_raw_deescalated,
+        "raw_negative_deescalation_rate_among_above_negative": float(
+            n_raw_deescalated / max(n_above_negative, 1)
+        ),
+        "effective_negative_deescalation_count": 0 if rule_in_only else n_raw_deescalated,
+        "true_high_risk_scanned_count": n_true_scanned,
+        "true_high_risk_deescalation_count": n_true_deescalated,
+        "true_high_risk_deescalation_rate_among_scanned": float(
+            n_true_deescalated / max(n_true_scanned, 1)
+        ),
+        "future_wearable_recovery_count": int(recovered.sum()),
+        "future_wearable_recovery_rate_among_raw_deescalations": float(
+            recovered.sum() / max(n_raw_deescalated, 1)
+        ),
+        "true_high_risk_recovery_count": int(true_recovered.sum()),
+    }
+
+
 def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None, beliefs=None):
     """Evaluate allocation policies using a common generative reference.
 
@@ -678,11 +732,12 @@ def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None, beliefs=None):
     wt = np.exp(-np.where(got, (inv + 1) * s['dt'], T * s['dt']) / s['tau_c'])
     nb_d = 1000.0 * (float((wt * (act & (y == 1))).sum()) / nf - (float((wt * (act & (y == 0))).sum()) / nf) * th / (1.0 - th)) - 1000.0 * s['c_test'] * inv_r
     hp = bool((y == 1).any())
+    deesc = negative_mcg_deescalation_metrics(D, inv, p_mat, s, rule_in_only=rule_in_only)
     eligible_r = float(inv_r if raw_rate is None else raw_rate)
     budget_r = float(s.get('budget', 1.0))
     tti_med = float(np.median((inv[got] + 1) * s['dt'])) if got.any() else float('nan')
     tti_mean = float(np.mean((inv[got] + 1) * s['dt'])) if got.any() else float('nan')
-    return dict(recall=float(got[y == 1].mean()) if hp else 0.0, missed=float((~act)[y == 1].mean()) if hp else 0.0, netben=float(nb_g), netben_cost=float(nb_c), netben_disc=float(nb_d), tti_med=tti_med, tti_mean=tti_mean, ttd_med=tti_med, ttd_mean=tti_mean, inv_rate=inv_r, raw_rate=eligible_r, eligible_rate=eligible_r, unused_capacity_rate=max(0.0, budget_r - inv_r), budget_utilization=(inv_r / budget_r if budget_r > 0 else 0.0), forced_scan_rate=max(0.0, inv_r - eligible_r))
+    return dict(recall=float(got[y == 1].mean()) if hp else 0.0, missed=float((~act)[y == 1].mean()) if hp else 0.0, netben=float(nb_g), netben_cost=float(nb_c), netben_disc=float(nb_d), tti_med=tti_med, tti_mean=tti_mean, ttd_med=tti_med, ttd_mean=tti_mean, inv_rate=inv_r, raw_rate=eligible_r, eligible_rate=eligible_r, unused_capacity_rate=max(0.0, budget_r - inv_r), budget_utilization=(inv_r / budget_r if budget_r > 0 else 0.0), forced_scan_rate=max(0.0, inv_r - eligible_r), **deesc)
 
 
 
