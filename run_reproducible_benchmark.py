@@ -92,7 +92,16 @@ def main():
     del cached
     gc.collect()
 
-    final = {"config": bm.BASE, "n_reps": args.reps}
+    allocation_protocol = {
+        "primary": "DP-eligible maximum-budget allocation",
+        "capacity_rule": "floor(budget * n_test)",
+        "eligibility": "Only patients with a DP-derived stopping epoch are eligible for the primary VOI policy",
+        "selection_when_over_capacity": "Rank eligible patients by discounted patient-level VOI minus test cost and Lagrangian shadow price at their DP stopping epoch",
+        "forced_scans_in_primary_policy": False,
+        "secondary": "Retrospective exact-quota benchmark; may add patients outside the DP stopping set",
+        "secondary_result_suffix": "[Exact-quota benchmark]",
+    }
+    final = {"config": bm.BASE, "n_reps": args.reps, "allocation_protocol": allocation_protocol}
     contrasts = [
         ("Clairvoyant Oracle", "Oracle Bayes + VOI"),
         ("Oracle Bayes + VOI", "Fuzzy + VOI (Isotonic)"),
@@ -218,7 +227,7 @@ def main():
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
     import platform, scipy, sklearn
-    cfg_meta = {"benchmark_version": "2.0.0", "n_reps": args.reps, "seeds": seeds, "base_config": bm.BASE, "cost_sweep_grid": [0.0005, 0.001, 0.002, 0.005, 0.010, 0.020, 0.050], "environment": {"python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__, "sklearn": sklearn.__version__}}
+    cfg_meta = {"benchmark_version": "2.1.0-revision", "n_reps": args.reps, "seeds": seeds, "base_config": bm.BASE, "allocation_protocol": allocation_protocol, "cost_sweep_grid": [0.0005, 0.001, 0.002, 0.005, 0.010, 0.020, 0.050], "environment": {"python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__, "sklearn": sklearn.__version__}}
     with open(os.path.join(out_dir if out_dir else ".", "config.json"), "w") as fc:
         json.dump(cfg_meta, fc, indent=2)
 
