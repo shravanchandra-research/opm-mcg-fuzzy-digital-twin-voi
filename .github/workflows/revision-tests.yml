@@ -1,0 +1,29 @@
+name: Revision branch unit tests
+
+on:
+  push:
+    branches:
+      - journal-revision-v1
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Compile Python modules
+        run: |
+          python -m py_compile opm_mcg_voi_benchmark.py run_stage3_full.py run_reproducible_benchmark.py
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
