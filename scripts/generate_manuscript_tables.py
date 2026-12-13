@@ -1,4 +1,4 @@
-import json, math
+import argparse, json, math, os
 
 def fmt(v, d=2):
     if isinstance(v, list) and len(v) == 4:
@@ -28,7 +28,7 @@ def md_table(title, rows_dict, cols=None):
         out.append(f'| {rk} | ' + ' | '.join(vals) + ' |')
     return '\n'.join(out) + '\n\n'
 
-def main(path='results/stage3_q1_results.json'):
+def main(path='results/stage3_q1_results.json', output_path=None):
     d = json.load(open(path, 'r', encoding='utf-8'))
     md = [f'# Benchmark Manuscript Tables (N = {d.get("n_reps", 30)} Replicates)\n\n']
     for mode in ['standard', 'rule_in_only']:
@@ -50,7 +50,7 @@ def main(path='results/stage3_q1_results.json'):
         }
         md.append(md_table(f'module7_queue [{pol}]', flat))
     txt = ''.join(md)
-    open('results/manuscript_tables.md', 'w', encoding='utf-8').write(txt)
+    if output_path is None:\n        stem, _ = os.path.splitext(path)\n        output_path = stem + '_tables.md'\n    os.makedirs(os.path.dirname(output_path) or '.', exist_ok=True)\n    open(output_path, 'w', encoding='utf-8').write(txt)
     for sec in ['module1_main [standard]', 'module1_main [rule_in_only]', 'module1_calibration', 'module3_ablations', 'module8_cost_sweep [0.0020]', 'module8_cost_sweep [0.0500]']:
         idx = txt.find(f'## {sec}')
         print(txt[idx:txt.find('\n## ', idx + 4)])
