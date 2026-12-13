@@ -431,12 +431,55 @@ def dp_voi_policy(pdev, ptest, s, rule_in_only=False, n_bins=None):
     return inv_raw, float(hi)
 
 
-def enforce_exact_budget(inv, priority_score, budget, rng=None):
+def enforce_max_budget(inv, priority_score, budget):
+    """
+    Primary operational allocation: retain only DP/policy-eligible patients
+    and never exceed floor(budget * n). Ineligible patients are never added.
+    When eligible patients exceed capacity, rank only that eligible set using
+    each patient's priority at their policy-derived invocation epoch.
+    """
+    inv = np.asarray(inv, dtype=int)
+    priority_score = np.asarray(priority_score, dtype=float)
+    if inv.ndim != 1:
+        raise ValueError("inv must be a one-dimensional invocation-epoch array")
+    if priority_score.ndim == 1:
+        priority_score = priority_score[:, None]
+    if priority_score.ndim != 2 or priority_score.shape[0] != len(inv):
+        raise ValueError("priority_score must have shape (n_patients, n_epochs)")
+    if not np.isfinite(budget) or budget < 0.0 or budget > 1.0:
+        raise ValueError("budget must be between 0 and 1")
+    n, T = priority_score.shape
+    if np.any((inv >= T) | (inv < -1)):
+        raise ValueError("inv contains an epoch outside [-1, T-1]")
+
+    capacity = int(np.floor(float(budget) * n + 1e-12))
+    out = inv.copy()
+    eligible = np.flatnonzero(out >= 0)
+    if capacity <= 0:
+        out[:] = -1
+        return out
+    if len(eligible) <= capacity:
+        return out
+
+    score_at_stop = priority_score[eligible, out[eligible]]
+    order = np.lexsort((eligible, out[eligible], -score_at_stop))
+    out[eligible[order[capacity:]]] = -1
+    return out
+
+
+def enforce_exact_quota_benchmark(inv, priority_score, budget, rng=None):
+    """
+    Secondary retrospective fixed-quota benchmark.
+
+    Unlike the primary policy, this comparator may add patients who were not
+    selected by the underlying stopping rule in order to reach the exact quota.
+    It must not be described as the operational DP policy.
+    """
     if priority_score.ndim == 1:
         priority_score = priority_score[:, None]
     n, T = priority_score.shape
     k = int(round(budget * n))
-    out = inv.copy()
+    out = np.asarray(inv, dtype=int).copy()
     if k <= 0:
         return np.full(n, -1, dtype=int)
     if k >= n:
@@ -457,6 +500,12 @@ def enforce_exact_budget(inv, priority_score, budget, rng=None):
         cr = sub >= cut
         out[add] = np.where(cr.any(axis=1), cr.argmax(axis=1), sub.argmax(axis=1))
     return out
+
+
+# Backward-compatible name for reproducing the original fixed-quota benchmark.
+# New primary-policy code must call enforce_max_budget instead.
+def enforce_exact_budget(inv, priority_score, budget, rng=None):
+    return enforce_exact_quota_benchmark(inv, priority_score, budget, rng)
 
 
 
@@ -507,7 +556,7 @@ def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None, beliefs=None):
     wt = np.exp(-np.where(got, (inv + 1) * s['dt'], T * s['dt']) / s['tau_c'])
     nb_d = 1000.0 * (float((wt * (act & (y == 1))).sum()) / nf - (float((wt * (act & (y == 0))).sum()) / nf) * th / (1.0 - th)) - 1000.0 * s['c_test'] * inv_r
     hp = bool((y == 1).any())
-    return dict(recall=float(got[y == 1].mean()) if hp else 0.0, missed=float((~act)[y == 1].mean()) if hp else 0.0, netben=float(nb_g), netben_cost=float(nb_c), netben_disc=float(nb_d), ttd_med=float(np.median((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), ttd_mean=float(np.mean((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), inv_rate=inv_r, raw_rate=float(inv_r if raw_rate is None else raw_rate))
+    eligible_r = float(inv_r if raw_rate is None else raw_rate)\n    budget_r = float(s.get('budget', 1.0))\n    return dict(recall=float(got[y == 1].mean()) if hp else 0.0, missed=float((~act)[y == 1].mean()) if hp else 0.0, netben=float(nb_g), netben_cost=float(nb_c), netben_disc=float(nb_d), ttd_med=float(np.median((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), ttd_mean=float(np.mean((inv[got] + 1) * s['dt'])) if got.any() else float('nan'), inv_rate=inv_r, raw_rate=eligible_r, eligible_rate=eligible_r, unused_capacity_rate=max(0.0, budget_r - inv_r), budget_utilization=(inv_r / budget_r if budget_r > 0 else 0.0), forced_scan_rate=max(0.0, inv_r - eligible_r))
 
 
 
@@ -581,9 +630,13 @@ def run_replicate(seed, s, want_nn=True, want_platt=True):
         for pname, (sd, st) in scores.items():
             inv_raw = sequential_threshold_policy(sd, st, b)
             raw_r = float((inv_raw >= 0).mean())
-            inv = enforce_exact_budget(inv_raw, st, b, rng)
+            inv = enforce_max_budget(inv_raw, st, b)
             invs_m[pname] = inv
             res[pname] = evaluate_policy(test, inv, s, rule_in_only=ri, raw_rate=raw_r)
+            inv_quota = enforce_exact_quota_benchmark(inv_raw, st, b, rng)
+            res[pname + " [Exact-quota benchmark]"] = evaluate_policy(
+                test, inv_quota, s, rule_in_only=ri, raw_rate=raw_r
+            )
 
         voi_specs = [
             ("Oracle Bayes + VOI", dev["p_exact"], test["p_exact"]),
@@ -596,11 +649,19 @@ def run_replicate(seed, s, want_nn=True, want_platt=True):
         for pname, pd_, pt_ in voi_specs:
             inv_raw, lam = dp_voi_policy(pd_, pt_, s, rule_in_only=ri)
             raw_r = float((inv_raw >= 0).mean())
-            pri = expected_voi(pt_, s, rule_in_only=ri) + 1e-9 * pt_
-            inv = enforce_exact_budget(inv_raw, pri, b, rng)
+            voi_patient = expected_voi(pt_, s, rule_in_only=ri)
+            disc_patient = np.exp(-(np.arange(pt_.shape[1]) + 1) * s["dt"] / s["tau_c"])
+            pri = disc_patient[None, :] * voi_patient - s["c_test"] - lam
+            pri = pri + 1e-12 * pt_
+            inv = enforce_max_budget(inv_raw, pri, b)
             invs_m[pname] = inv
             lambdas[pname] = lam
             res[pname] = evaluate_policy(test, inv, s, rule_in_only=ri, raw_rate=raw_r)
+            quota_priority = voi_patient + 1e-9 * pt_
+            inv_quota = enforce_exact_quota_benchmark(inv_raw, quota_priority, b, rng)
+            res[pname + " [Exact-quota benchmark]"] = evaluate_policy(
+                test, inv_quota, s, rule_in_only=ri, raw_rate=raw_r
+            )
 
         rand_inv = np.full(s["n_test"], -1, dtype=int)
         rand_inv[rng.choice(s["n_test"], int(round(b * s["n_test"])), replace=False)] = 0
