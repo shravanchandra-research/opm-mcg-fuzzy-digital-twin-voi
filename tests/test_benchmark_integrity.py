@@ -106,6 +106,9 @@ class TestBenchmarkIntegrity(unittest.TestCase):
         self.assertTrue(np.isfinite(lam))
         self.assertEqual(diag["transition_rows_total"], (s["T"] - 1) * diag["dp_bins"])
         self.assertGreaterEqual(diag["transition_fallback_fraction"], 0.0)
+        self.assertGreaterEqual(diag["dev_eligible_rate"], 0.0)
+        self.assertGreaterEqual(diag["test_eligible_rate"], 0.0)
+        self.assertGreaterEqual(diag["development_budget_slack"], 0.0)
 
         # A repeated call with the same arrays should hit a valid weak-reference cache entry.
         inv_cached, lam_cached = m.dp_voi_policy(p_dev, p_test, s)
