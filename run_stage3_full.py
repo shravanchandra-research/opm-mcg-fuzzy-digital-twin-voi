@@ -30,12 +30,17 @@ def _worker_main_and_derived(seed):
                 inv = ref_inv
                 lam = out_modes["standard"]["_meta"]["lambdas"][pol_name]
                 raw_r = out_modes["standard"][pol_name]["raw_rate"]
+                dp_diag = out_modes["standard"]["_meta"]["dp_transition_diagnostics"][pol_name]
             else:
-                inv_raw, lam = bm.dp_voi_policy(pd_, pt_, s, rule_in_only=False, n_bins=K)
+                inv_raw, lam, dp_diag = bm.dp_voi_policy(
+                    pd_, pt_, s, rule_in_only=False, n_bins=K, return_diagnostics=True
+                )
                 raw_r = float((inv_raw >= 0).mean())
                 pri = bm.dp_patient_priority(pt_, s, lam, rule_in_only=False)
                 inv = bm.enforce_max_budget(inv_raw, pri, s["budget"], rng)
             ev = bm.evaluate_policy(test, inv, s, rule_in_only=False, raw_rate=raw_r)
+            ev["transition_fallback_fraction"] = dp_diag["transition_fallback_fraction"]
+            ev["mean_fallback_fraction"] = dp_diag["mean_fallback_fraction"]
             agree = float(((inv >= 0) == (ref_inv >= 0)).mean())
             both = (inv >= 0) & (ref_inv >= 0)
             epoch_diff = float(np.mean(np.abs(inv[both] - ref_inv[both])) * s["dt"]) if both.any() else 0.0
