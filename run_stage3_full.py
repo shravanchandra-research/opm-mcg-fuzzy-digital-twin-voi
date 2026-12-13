@@ -33,7 +33,7 @@ def _worker_main_and_derived(seed):
             else:
                 inv_raw, lam = bm.dp_voi_policy(pd_, pt_, s, rule_in_only=False, n_bins=K)
                 raw_r = float((inv_raw >= 0).mean())
-                pri = bm.expected_voi(pt_, s, rule_in_only=False) + 1e-9 * pt_
+                pri = bm.dp_patient_priority(pt_, s, lam, rule_in_only=False)
                 inv = bm.enforce_max_budget(inv_raw, pri, s["budget"], rng)
             ev = bm.evaluate_policy(test, inv, s, rule_in_only=False, raw_rate=raw_r)
             agree = float(((inv >= 0) == (ref_inv >= 0)).mean())
@@ -61,16 +61,16 @@ def _worker_main_and_derived(seed):
             continue
         ob_d = bm.compute_exact_bayes(dev, s, active_channels=chs, use_pretest=use_z0)
         ob_t = bm.compute_exact_bayes(test, s, active_channels=chs, use_pretest=use_z0)
-        inv_raw, _ = bm.dp_voi_policy(ob_d, ob_t, s, rule_in_only=False)
-        pri = bm.expected_voi(ob_t, s, rule_in_only=False) + 1e-9 * ob_t
+        inv_raw, lam_ob = bm.dp_voi_policy(ob_d, ob_t, s, rule_in_only=False)
+        pri = bm.dp_patient_priority(ob_t, s, lam_ob, rule_in_only=False)
         inv_ob = bm.enforce_max_budget(inv_raw, pri, s["budget"], rng)
         ablations["Oracle Bayes + VOI"][label] = bm.evaluate_policy(test, inv_ob, s, raw_rate=float((inv_raw >= 0).mean()), beliefs=ob_t)
 
         fd_a, _ = bm.fuzzy_trajectory(dev, s["w_isf"], crisp=False, use_pretest=use_z0, active_channels=chs)
         ft_a, _ = bm.fuzzy_trajectory(test, s["w_isf"], crisp=False, use_pretest=use_z0, active_channels=chs)
         iso_d, iso_t = bm.calibrate_scores(fd_a, dev["y"], ft_a, method="isotonic")
-        inv_raw_f, _ = bm.dp_voi_policy(iso_d, iso_t, s, rule_in_only=False)
-        pri_f = bm.expected_voi(iso_t, s, rule_in_only=False) + 1e-9 * iso_t
+        inv_raw_f, lam_f = bm.dp_voi_policy(iso_d, iso_t, s, rule_in_only=False)
+        pri_f = bm.dp_patient_priority(iso_t, s, lam_f, rule_in_only=False)
         inv_fz = bm.enforce_max_budget(inv_raw_f, pri_f, s["budget"], rng)
         ablations["Fuzzy + VOI (Isotonic)"][label] = bm.evaluate_policy(test, inv_fz, s, raw_rate=float((inv_raw_f >= 0).mean()), beliefs=ob_t)
 
@@ -96,8 +96,8 @@ def _worker_main_and_derived(seed):
             ("Logistic + VOI", lr_d, lr_t),
             ("Fuzzy + VOI (Isotonic)", fz_iso_d, fz_iso_t),
         ]:
-            inv_raw, _ = bm.dp_voi_policy(pd_, pt_, s_op, rule_in_only=False)
-            pri = bm.expected_voi(pt_, s_op, rule_in_only=False) + 1e-9 * pt_
+            inv_raw, lam = bm.dp_voi_policy(pd_, pt_, s_op, rule_in_only=False)
+            pri = bm.dp_patient_priority(pt_, s_op, lam, rule_in_only=False)
             inv = bm.enforce_max_budget(inv_raw, pri, s_op["budget"], rng)
             se_sp_grid[key][pname] = bm.evaluate_policy(test_op, inv, s_op, raw_rate=float((inv_raw >= 0).mean()))
 
@@ -124,8 +124,8 @@ def _worker_main_and_derived(seed):
             ("Logistic + VOI", lr_d, lr_t),
             ("Fuzzy + VOI (Isotonic)", fz_iso_d, fz_iso_t),
         ]:
-            inv_raw, _ = bm.dp_voi_policy(pd_, pt_, sb, rule_in_only=False)
-            pri = bm.expected_voi(pt_, sb, rule_in_only=False) + 1e-9 * pt_
+            inv_raw, lam = bm.dp_voi_policy(pd_, pt_, sb, rule_in_only=False)
+            pri = bm.dp_patient_priority(pt_, sb, lam, rule_in_only=False)
             inv = bm.enforce_max_budget(inv_raw, pri, b_val, rng)
             bres[pname] = bm.evaluate_policy(test, inv, sb, raw_rate=float((inv_raw >= 0).mean()))
         for pname, (sd, st) in [
@@ -191,8 +191,8 @@ def _worker_prevalence(args):
         ("Logistic + VOI", lr_d, lr_t),
         ("Fuzzy + VOI (Isotonic)", iso_d, iso_t),
     ]:
-        inv_raw, _ = bm.dp_voi_policy(pd_, pt_, s, rule_in_only=False)
-        pri = bm.expected_voi(pt_, s, rule_in_only=False) + 1e-9 * pt_
+        inv_raw, lam = bm.dp_voi_policy(pd_, pt_, s, rule_in_only=False)
+        pri = bm.dp_patient_priority(pt_, s, lam, rule_in_only=False)
         inv = bm.enforce_max_budget(inv_raw, pri, b, rng)
         out[pname] = bm.evaluate_policy(test, inv, s, raw_rate=float((inv_raw >= 0).mean()))
     for pname, sd, st in [
@@ -219,8 +219,8 @@ def _worker_isf_grid(args):
     dev = bm.simulate_cohort(s["n_dev"], s, rng, compute_bayes=True)
     test = bm.simulate_cohort(s["n_test"], s, rng, compute_bayes=True)
 
-    inv_ob_raw, _ = bm.dp_voi_policy(dev["p_exact"], test["p_exact"], s, rule_in_only=False)
-    pri_ob = bm.expected_voi(test["p_exact"], s, rule_in_only=False) + 1e-9 * test["p_exact"]
+    inv_ob_raw, lam_ob = bm.dp_voi_policy(dev["p_exact"], test["p_exact"], s, rule_in_only=False)
+    pri_ob = bm.dp_patient_priority(test["p_exact"], s, lam_ob, rule_in_only=False)
     inv_ob = bm.enforce_max_budget(inv_ob_raw, pri_ob, s["budget"], rng)
     res_ob = bm.evaluate_policy(test, inv_ob, s, raw_rate=float((inv_ob_raw >= 0).mean()))
 
@@ -232,8 +232,8 @@ def _worker_isf_grid(args):
         fd, _ = bm.fuzzy_trajectory(dev, w_val, crisp=False)
         ft, _ = bm.fuzzy_trajectory(test, w_val, crisp=False)
         iso_d, iso_t = bm.calibrate_scores(fd, dev["y"], ft, method="isotonic")
-        inv_raw, _ = bm.dp_voi_policy(iso_d, iso_t, s, rule_in_only=False)
-        pri = bm.expected_voi(iso_t, s, rule_in_only=False) + 1e-9 * iso_t
+        inv_raw, lam = bm.dp_voi_policy(iso_d, iso_t, s, rule_in_only=False)
+        pri = bm.dp_patient_priority(iso_t, s, lam, rule_in_only=False)
         inv = bm.enforce_max_budget(inv_raw, pri, s["budget"], rng)
         ev = bm.evaluate_policy(test, inv, s, raw_rate=float((inv_raw >= 0).mean()))
         if w_val == 0.0:
@@ -244,8 +244,8 @@ def _worker_isf_grid(args):
             ev["trop_dep"] = float(1.0 - (inv_w0 & got).sum() / max(got.sum(), 1))
         w_res[f"{w_val:.1f}"] = ev
 
-        inv_dev_raw, _ = bm.dp_voi_policy(iso_d, iso_d, s, rule_in_only=False)
-        pri_d = bm.expected_voi(iso_d, s, rule_in_only=False) + 1e-9 * iso_d
+        inv_dev_raw, lam_dev = bm.dp_voi_policy(iso_d, iso_d, s, rule_in_only=False)
+        pri_d = bm.dp_patient_priority(iso_d, s, lam_dev, rule_in_only=False)
         inv_dev = bm.enforce_max_budget(inv_dev_raw, pri_d, s["budget"], rng)
         dev_nb[w_val] = bm.evaluate_policy(dev, inv_dev, s)["netben"]
 
