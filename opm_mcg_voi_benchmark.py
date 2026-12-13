@@ -547,17 +547,36 @@ def clairvoyant_oracle_inv(D, s, rule_in_only=False):
 # ==============================================================================
 # 5. EVALUATION METRICS & CALIBRATION DIAGNOSTICS
 # ==============================================================================
+def final_evaluation_posterior(beliefs, mcg_result, inv, s, rule_in_only=False):
+    """
+    Evaluate every patient at the common final wearable-observation horizon.
+
+    The MCG likelihood is applied once to the final wearable posterior for
+    scanned patients. This relies on the simulator's conditional independence
+    assumption between MCG and wearable observations given the latent outcome.
+    """
+    beliefs = np.asarray(beliefs, dtype=float)
+    mcg_result = np.asarray(mcg_result, dtype=int)
+    inv = np.asarray(inv, dtype=int)
+    if beliefs.ndim != 2 or mcg_result.shape != (beliefs.shape[0],) or inv.shape != (beliefs.shape[0],):
+        raise ValueError("beliefs, mcg_result and inv have incompatible shapes")
+    p_ref_final = beliefs[:, -1]
+    p_mcg_final = bayes_mcg_update(p_ref_final, mcg_result, s)
+    if rule_in_only:
+        p_mcg_final = np.maximum(p_ref_final, p_mcg_final)
+    return np.where(inv >= 0, p_mcg_final, p_ref_final)
+
+
 def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None, beliefs=None):
     y, th = D['y'], s['theta']
     p_mat = D['p_exact'] if beliefs is None else beliefs
     n, T = p_mat.shape
     got = inv >= 0
     tau_s = np.where(got, np.clip(inv, 0, T - 1), T - 1)
-    pref = p_mat[np.arange(n), tau_s]
-    p_upd = bayes_mcg_update(pref, D['mcg'], s)
-    if rule_in_only:
-        p_upd = np.maximum(pref, p_upd)
-    p_final = np.where(got, p_upd, pref)
+    # All policies are evaluated at the same final wearable-observation horizon.
+    p_final = final_evaluation_posterior(
+        p_mat, D['mcg'], inv, s, rule_in_only=rule_in_only
+    )
     act = p_final >= th
     nf = float(n)
     inv_r = float(got.mean())
