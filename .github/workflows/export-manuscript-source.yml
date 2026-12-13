@@ -1,0 +1,21 @@
+name: Export current manuscript source
+
+on:
+  push:
+    branches:
+      - journal-revision-v1
+    paths:
+      - ".github/workflows/export-manuscript-source.yml"
+
+jobs:
+  export-manuscript:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out revision branch
+        uses: actions/checkout@v4
+      - name: Upload current manuscript source
+        uses: actions/upload-artifact@v4
+        with:
+          name: current-manuscript-source
+          path: manuscript/Time_Constrained_Fuzzy_Digital_Twin_OPM_MCG_Manuscript_Q1_Final-v5.docx
+          if-no-files-found: error
