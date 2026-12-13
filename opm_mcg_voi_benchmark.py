@@ -1,5 +1,5 @@
 """
-Q1-Grade Reproducible Benchmark Suite:
+Reproducible In-Silico Benchmark Suite:
 Time-Constrained Fuzzy Digital Twin & VOI Optimal Stopping for Selective OPM-MCG Invocation.
 
 Stage 2-3 Scientific Reconstruction:
@@ -12,7 +12,7 @@ Stage 2-3 Scientific Reconstruction:
   4. Budget-matched Oracle Bayes + VOI and Clairvoyant Outcome Oracle benchmarks.
   5. Full paired statistical testing (paired t, Wilcoxon, Holm-Bonferroni, Cohen's d_z),
      DP bin convergence (K=10,20,40,80), physiological channel ablations, 2D (Se,Sp) LR grid,
-     empirical DEV-calibrated ISF evidence reliability weight w_ISF, and stochastic-exam
+     development-cohort-tuned synthetic ISF evidence reliability weight w_ISF, and stochastic-exam
      single-scanner queueing on actual VOI stopping policies.
 """
 
