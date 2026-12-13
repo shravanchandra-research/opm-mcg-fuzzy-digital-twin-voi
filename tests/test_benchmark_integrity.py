@@ -60,6 +60,21 @@ class TestBenchmarkIntegrity(unittest.TestCase):
         self.assertEqual(int((out >= 0).sum()), 15)
         self.assertGreater(int(((out >= 0) & (under < 0)).sum()), 0)
 
+    def test_dp_transition_rows_are_stochastic_with_empty_bin_fallback(self):
+        # State 1 is unobserved as a source at epoch 0; it must not yield a zero row.
+        bins = np.array([
+            [0, 0, 0],
+            [0, 1, 1],
+            [2, 2, 1],
+            [2, 1, 0],
+        ], dtype=int)
+        P, fallback_rows = m.estimate_markov_transitions(bins, n_bins=3)
+        self.assertGreater(fallback_rows, 0)
+        np.testing.assert_allclose(P.sum(axis=2), np.ones((2, 3)), rtol=0.0, atol=1e-12)
+        self.assertTrue(np.all(P >= 0.0))
+        # Empty source bin 1 at epoch 0 copies the nearest occupied source row (bin 0).
+        np.testing.assert_allclose(P[0, 1], P[0, 0], rtol=0.0, atol=1e-12)
+
     def test_markov_burst_and_ar1_dynamics(self):
         s=dict(m.BASE); rng=np.random.default_rng(7)
         D=m.simulate_cohort(2000,s,rng,compute_bayes=True)
