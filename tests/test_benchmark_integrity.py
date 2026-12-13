@@ -75,6 +75,24 @@ class TestBenchmarkIntegrity(unittest.TestCase):
         # Empty source bin 1 at epoch 0 copies the nearest occupied source row (bin 0).
         np.testing.assert_allclose(P[0, 1], P[0, 0], rtol=0.0, atol=1e-12)
 
+    def test_dp_bin_means_use_nearest_occupied_bin_fallback(self):
+        bins = np.array([
+            [0, 0, 0],
+            [0, 1, 1],
+            [2, 2, 1],
+            [2, 1, 0],
+        ], dtype=int)
+        values = np.array([
+            [0.2, 0.3, 0.4],
+            [0.4, 0.5, 0.6],
+            [0.6, 0.7, 0.8],
+            [0.8, 0.9, 1.0],
+        ], dtype=float)
+        means, fallback_bins = m.estimate_bin_means(bins, values, n_bins=3)
+        self.assertGreater(fallback_bins, 0)
+        self.assertAlmostEqual(means[0, 1], means[0, 0])
+        self.assertTrue(np.all(np.isfinite(means)))
+
     def test_markov_burst_and_ar1_dynamics(self):
         s=dict(m.BASE); rng=np.random.default_rng(7)
         D=m.simulate_cohort(2000,s,rng,compute_bayes=True)
