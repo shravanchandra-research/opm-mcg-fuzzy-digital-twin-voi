@@ -50,10 +50,18 @@ def main(path='results/stage3_q1_results.json', output_path=None):
         }
         md.append(md_table(f'module7_queue [{pol}]', flat))
     txt = ''.join(md)
-    if output_path is None:\n        stem, _ = os.path.splitext(path)\n        output_path = stem + '_tables.md'\n    os.makedirs(os.path.dirname(output_path) or '.', exist_ok=True)\n    open(output_path, 'w', encoding='utf-8').write(txt)
+    if output_path is None:
+        stem, _ = os.path.splitext(path)
+        output_path = stem + '_tables.md'
+    os.makedirs(os.path.dirname(output_path) or '.', exist_ok=True)
+    open(output_path, 'w', encoding='utf-8').write(txt)
     for sec in ['module1_main [standard]', 'module1_main [rule_in_only]', 'module1_calibration', 'module3_ablations', 'module8_cost_sweep [0.0020]', 'module8_cost_sweep [0.0500]']:
         idx = txt.find(f'## {sec}')
         print(txt[idx:txt.find('\n## ', idx + 4)])
 
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description='Generate manuscript tables from benchmark JSON.')
+    parser.add_argument('input', nargs='?', default='results/stage3_q1_results.json')
+    parser.add_argument('--output', default=None)
+    args = parser.parse_args()
+    main(args.input, args.output)
