@@ -155,6 +155,24 @@ def main():
             trace_fuzzy_voi=bm.summarise_list([r["_meta"]["trace_fuzzy_voi"] for r in runs_m]),
             lambdas={p: bm.summarise_list([r["_meta"]["lambdas"][p] for r in runs_m])
                      for p in runs_m[0]["_meta"]["lambdas"]},
+            dp_dev_eligible_rate={
+                p: bm.summarise_list([
+                    r["_meta"]["dp_transition_diagnostics"][p]["dev_eligible_rate"]
+                    for r in runs_m
+                ]) for p in runs_m[0]["_meta"]["dp_transition_diagnostics"]
+            },
+            dp_test_eligible_rate={
+                p: bm.summarise_list([
+                    r["_meta"]["dp_transition_diagnostics"][p]["test_eligible_rate"]
+                    for r in runs_m
+                ]) for p in runs_m[0]["_meta"]["dp_transition_diagnostics"]
+            },
+            dp_development_budget_slack={
+                p: bm.summarise_list([
+                    r["_meta"]["dp_transition_diagnostics"][p]["development_budget_slack"]
+                    for r in runs_m
+                ]) for p in runs_m[0]["_meta"]["dp_transition_diagnostics"]
+            },
             dp_transition_fallback_fraction={
                 p: bm.summarise_list([
                     r["_meta"]["dp_transition_diagnostics"][p]["transition_fallback_fraction"]
