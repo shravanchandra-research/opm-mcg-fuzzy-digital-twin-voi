@@ -648,6 +648,14 @@ def final_evaluation_posterior(beliefs, mcg_result, inv, s, rule_in_only=False):
 
 
 def evaluate_policy(D, inv, s, rule_in_only=False, raw_rate=None, beliefs=None):
+    """Evaluate allocation policies using a common generative reference.
+
+    By default, classification uses D['p_exact'] at the final wearable epoch
+    for every patient, with one MCG likelihood update for scanned patients.
+    The optional beliefs argument is reserved for explicitly defined ablations.
+    Model-specific calibrated trajectories determine allocation, not the
+    common reference evaluator used to compare allocation value.
+    """
     y, th = D['y'], s['theta']
     p_mat = D['p_exact'] if beliefs is None else beliefs
     n, T = p_mat.shape
