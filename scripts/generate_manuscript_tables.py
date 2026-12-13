@@ -51,8 +51,11 @@ def main(path='results/stage3_q1_results.json', output_path=None):
         md.append(md_table(f'module7_queue [{pol}]', flat))
     txt = ''.join(md)
     if output_path is None:
-        stem, _ = os.path.splitext(path)
-        output_path = stem + '_tables.md'
+        if os.path.basename(path) == 'stage3_q1_results.json':
+            output_path = os.path.join(os.path.dirname(path) or '.', 'manuscript_tables.md')
+        else:
+            stem, _ = os.path.splitext(path)
+            output_path = stem + '_tables.md'
     os.makedirs(os.path.dirname(output_path) or '.', exist_ok=True)
     open(output_path, 'w', encoding='utf-8').write(txt)
     for sec in ['module1_main [standard]', 'module1_main [rule_in_only]', 'module1_calibration', 'module3_ablations', 'module8_cost_sweep [0.0020]', 'module8_cost_sweep [0.0500]']:
